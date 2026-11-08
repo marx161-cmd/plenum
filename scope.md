@@ -113,3 +113,19 @@ file paths) but can't display or click it; an app can.
 **Verification per step:** build on comrade with `./gradlew`, install with
 `blazer-sysapp-update`, user confirms on the phone. Phone tests are batched and announced
 (they take over the device).
+
+## 2026-11-08 — Correction: LoRA steering targets the AMD llama.cpp models, not Gemma
+
+**User:** "the lora steering actually isnt mainly for gemma but for my AMD side models i can run
+in llama". Verified against old commit `0e315f80`: two toggles (disinhibition, abliteration) add a
+`lora: [{id, scale}]` adapter list to the **OpenAI-compatible Chat Completions request**, i.e.
+llama.cpp's `llama-server` on comrade (RX 9060 XT, ROCm). It does not touch npud or the NPU path.
+
+**Consequences:**
+- The 2026-11-07 line "LoRA steering (only matters once npud is back on)" is wrong. LoRA has no
+  dependency on npud.
+- In RikkaHub it lives in the OpenAI-compatible provider (`ai/` module request builder) plus a
+  per-chat advanced-settings toggle pair, same shape as before.
+- **Order changes:** LoRA moves from step 4 into **step 2** alongside the Termux workspace and
+  NPU provider, since it is the same provider-layer work. Step 4 is gone; the remote tab is the
+  last step.

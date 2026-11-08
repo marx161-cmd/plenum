@@ -68,6 +68,23 @@ android {
                     keyPassword = keyPasswordValue
                 }
             }
+            // Plenum: fall back to the Termux platform keystore from ~/.gradle/gradle.properties
+            // (TERMUX_* keys) when local.properties carries no signing entries.
+            if (storeFile == null) {
+                val termuxStore = project.findProperty("TERMUX_KEYSTORE") as String?
+                val termuxStorePassword = (project.findProperty("TERMUX_STORE_PASSWORD")
+                    ?: project.findProperty("TERMUX_KEY_PASSWORD")) as String?
+                val termuxAlias = project.findProperty("TERMUX_KEY_ALIAS") as String?
+                val termuxKeyPassword = project.findProperty("TERMUX_KEY_PASSWORD") as String?
+                if (termuxStore != null && termuxStorePassword != null &&
+                    termuxAlias != null && termuxKeyPassword != null
+                ) {
+                    storeFile = file(termuxStore)
+                    storePassword = termuxStorePassword
+                    keyAlias = termuxAlias
+                    keyPassword = termuxKeyPassword
+                }
+            }
         }
     }
 
@@ -92,11 +109,19 @@ android {
     productFlavors {
         create("github") {
             dimension = "distribution"
-            isDefault = true
             buildConfigField("boolean", "IS_PLAY_STORE", "false")
         }
         create("play") {
             dimension = "distribution"
+            buildConfigField("boolean", "IS_PLAY_STORE", "true")
+        }
+        // Plenum: our fork for the Pixel. Installed as a system-app update built on comrade,
+        // so it must not self-update -> reuse the IS_PLAY_STORE switch (see scope.md).
+        create("plenum") {
+            dimension = "distribution"
+            isDefault = true
+            applicationId = "com.termux.plenum"
+            versionNameSuffix = "-plenum"
             buildConfigField("boolean", "IS_PLAY_STORE", "true")
         }
     }

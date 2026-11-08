@@ -1,0 +1,115 @@
+# scope.md — Plenum (RikkaHub fork)
+
+> Append-only. Never overwrite or delete an entry. If a decision changes, add a new dated entry
+> saying what changed and why; the old entry stays. Style follows
+> `~/builds/amd/shader-backdrop/HANDOFF.md`.
+>
+> Machine: **comrade** (builds, cross-compiles to aarch64). Device: **Pixel 10 Pro "blazer"**
+> (crDroid, Termux UID 1000 = `android.uid.system`). Project root:
+> `/home/comrade/builds/android/rikkahub/rikkahub/` (upstream clone, our work on branch `plenum`).
+> Old Plenum (Agora fork) stays at `/home/comrade/builds/android/agora/Agora/` for reference only.
+
+## 2026-11-07 — Decision: replace Plenum, don't refactor it
+
+**Problem (user):** Plenum (our Agora 2.0.0 fork, `com.termux.plenum`) is never used: "clunky
+and heavy". Either refactor on a newer upstream, or replace.
+
+**Rejected:**
+- *Rebase onto upstream Agora v2.1/v2.2.* Kotlin doubled (77k → 165k lines), release notes add
+  features (Skills, Phone Use, Remote, HTML cards), nothing about speed or size; v2.2 went
+  GPL-3.0; our 6 feature commits would need re-porting. Direction is the opposite of the goal.
+- *Terminal agents in Termux (Crush, opencode CLI, Codex CLI).* User: "i asked for apps for a
+  reason, i want sth that can do chats and coding".
+- *Operit.* Heavier than Agora. *Chatbox.* Chat only.
+
+**Chosen base: RikkaHub** (`rikkahub/rikkahub`, v3.1.1 of 2026-10-24, AGPL-3.0). Lightweight
+chat + coding app; providers = sealed `ProviderSetting` in `ai/`; workspaces behind one
+`WorkspaceBackend` interface (`workspace/src/main/java/me/rerere/workspace/WorkspaceBackend.kt`)
+with two implementations (local proot Alpine, SSH); ships Termux's terminal-view and its own
+`:terminal` emulator module; MCP + Skills; single arm64 APK.
+
+**Identity:** rename to **Plenum**, package **`com.termux.plenum`** (same as today), overwrite the
+installed app. User: "rename to plenum simply and overwrite plenum thats easier".
+
+**Install path:** straight system-app update via `blazer-sysapp-update`. RikkaHub versionCode 194
+> installed Plenum vc30, so it applies on top. Rollback = the backed-up old APK, until the next
+OTA promotes whatever wins. User: "directly sys update and we can still roll back til next ota".
+
+**Backup (done 2026-11-07):** `~/builds/android/plenum-backup-20261107/` — ROM prebuilt
+`plenum-rom-vc26.apk`, installed `plenum-2.0.0-vc30-data.apk`, `plenum-data.tgz` (1.76 GB,
+includes chat DB `agora_db`).
+
+**Ported from old Plenum — ONLY these** (user: "lora steering is the only important part next
+to the npu gemma"):
+1. **Termux workspace backend** — third `WorkspaceBackend` implementation, modelled on old
+   Plenum's `sandbox/TermuxSandboxManager.kt`: app runs as UID 1000 shared with Termux, calls
+   `/data/data/com.termux/files/usr/bin/bash` directly, keeps the same blocks (root escalation,
+   reboot, writes to block devices). Becomes the default workspace; Alpine download hidden.
+2. **NPU Gemma chat** via npud — new `ProviderSetting` subclass; carry over the npud client
+   (old `api/npud/`, ~130 lines) and what `api/litert/` needs. Known catch: npud has been OFF
+   since 2026-10-29 (OOM trouble); this path has no backend until npud runs again.
+3. **LoRA steering** (old commit `0e315f80`: `BaseOpenAiProvider`, `GenerationRequestBuilder`,
+   `LlmProvider`).
+
+**Not ported:** DocRag/PhoneRag tools, sub-agent, opencode coding screen, Chat Island pill,
+backdrop art.
+
+## 2026-11-08 — Addition: remote agent tab (comrade's Claude Code + opencode sessions)
+
+**Why (user):** the official Claude app's Claude Code tab misbehaves on the Pixel (microG, no
+Google Play). The terminal already receives everything the app does (images as "[Image #1]",
+file paths) but can't display or click it; an app can.
+
+**Facts established 2026-11-08:**
+- Claude Code *Remote Control* is closed: only claude.ai/code and the Claude app can connect,
+  protocol unpublished. Not an option for a third-party client.
+- The app is UID 1000 = Termux. It can run Termux's own `ssh`/`tmux` with Termux's keys and
+  attach to comrade's tmux sessions (`claude`, `opencode-serve`, …) exactly as the user does
+  from Termux today. Full system read/write on the phone; SSH both ways over Tailscale.
+- Everything Claude Code reads or produces on comrade (renders, screenshots, pulled captures)
+  is a file on comrade's disk and the TUI prints its path. Files the phone sends are files the
+  app already has. So **the session transcript never needs to be read.**
+
+**Rejected along the way (recorded so they don't come back):**
+- *Bridge on comrade (Agent SDK / `claude -p` stream-json) feeding a chat UI.* Unnecessary once
+  tmux attach is free; it also reintroduced a "one driver at a time" rule and a dependency on
+  Claude Code internals.
+- *Parsing the session transcript (`~/.claude/projects/<proj>/<id>.jsonl`) for images.* Internal
+  format; not needed (see facts).
+- *Scraping the tmux screen into chat bubbles.* The pane is a drawn screen (wrapped, redrawn,
+  collapsed "… +12 lines"); parsing it back into messages breaks on every TUI change.
+- *Old Plenum "Coding" screen as a model.* User: "barely usable, more clunky than the terminal".
+  It was a separate 541-line bespoke screen (`ui/coding/CodingScreen.kt`): plain `Text()`, no
+  markdown/code/diff rendering, no images, tool output cut at 6000 chars, own drawer, full
+  message refetch per event. **Rule: never build a second chat UI.**
+
+**Chosen design — "the terminal is the truth, add the upsides bubbles have on top"** (user):
+- **Embedded terminal** (RikkaHub's termux terminal-view + `:terminal` module) that runs
+  Termux's `ssh` to comrade and attaches to a tmux session. **Session picker** lists comrade's
+  tmux sessions, so Claude Code and opencode are both just entries. Attaching IS the session:
+  full TUI, typing works mid-turn, prompts/approvals/slash commands work, no second writer.
+- **Button row** above the keyboard:
+  - *Copy last output* / *copy last 5 outputs* — segmented by the TUI's own markers (Claude
+    Code: reply bullet and prompt line; opencode: its equivalents). Best effort; worst case
+    copies a bit extra.
+  - *Paste* from clipboard — bracketed paste, delivered in one piece, not keystrokes.
+  - *Send file / photo* — pick or share → `scp` to a drop folder on comrade → type the path at
+    the cursor.
+  - *Long-press copy = peek*: shows that output segment as rendered markdown in a sheet
+    (approved 2026-11-08: "great add on").
+- **Tappable paths** in terminal output → fetched over Tailscale → in-app viewer by type
+  (image, text/code, PDF) with a *save to phone* button (reverse direction).
+- opencode's HTTP server on comrade (`opencode-serve.service`, 100.108.8.60:4096) stays
+  available but is **not** used in v1.
+
+**Order of work (approved 2026-11-08):**
+1. Fork setup: branch `plenum`, rename/package/signing, builds and installs over Plenum as
+   system app, boots to a working chat. (Milestone: app replaces Plenum on the phone.)
+2. Termux workspace backend + NPU Gemma provider.
+3. Remote tab: terminal + SSH/tmux attach + session picker; then button row, tappable paths,
+   drop folder, peek sheet.
+4. LoRA steering (only matters once npud is back on).
+
+**Verification per step:** build on comrade with `./gradlew`, install with
+`blazer-sysapp-update`, user confirms on the phone. Phone tests are batched and announced
+(they take over the device).

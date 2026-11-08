@@ -129,3 +129,27 @@ llama.cpp's `llama-server` on comrade (RX 9060 XT, ROCm). It does not touch npud
 - **Order changes:** LoRA moves from step 4 into **step 2** alongside the Termux workspace and
   NPU provider, since it is the same provider-layer work. Step 4 is gone; the remote tab is the
   last step.
+
+## 2026-11-08 — Step 1 done: Plenum = RikkaHub 3.1.1 `plenum` flavor, installed vc194
+
+- Branch `plenum`, commits `aa75cc2a` (Firebase/Google services removed: no `google-services.json`,
+  microG device; 5 analytics call sites, Koin providers, plugins, deps) and `cf3dfd28` (`plenum`
+  flavor: `applicationId com.termux.plenum`, `versionNameSuffix -plenum`, `IS_PLAY_STORE=true` =
+  no self-update, flavor manifest `sharedUserId=android.uid.system`, `app_name=Plenum` in all 8
+  locale sets, old Plenum adaptive icon, signing fallback to `TERMUX_*` gradle properties).
+- Kotlin package/namespace stays `me.rerere.rikkahub` on purpose (small upstream diff).
+- Build: `JAVA_HOME=/usr/lib/jvm/java-21 ./gradlew :app:assemblePlenumRelease`; needs
+  `local.properties` with `sdk.dir` and `web-ui` deps (`pnpm@10` via corepack — the corepack
+  shim cannot run pnpm 12). Stop daemons after building (`./gradlew --stop`): a build pushed
+  comrade to 2 GB free.
+- APK: `app/build/outputs/apk/plenum/release/app-plenum-arm64-v8a-release.apk`, 15 MB,
+  sha256 `498afca1b666aa99d937d58c824f34aa67f3e90ee8900f0fa3f2547c198cc1f0`, signer ce89479e
+  (CN=marx platform key). Installed with `blazer-sysapp-update install com.termux.plenum <apk>`
+  over ROM vc26 / overlay vc30; `pm clear` freed 2.1 GB of old Plenum data (backup at
+  `~/builds/android/plenum-backup-20261107/`).
+- Accepted by user 2026-11-08: "looks like its working smoothly, deepseek api set up".
+- Rollback: `blazer-sysapp-update rollback com.termux.plenum` (back to ROM vc26), then
+  `adb install -r -d ~/builds/android/plenum-backup-20261107/plenum-2.0.0-vc30-data.apk`.
+- OTA trap: the ROM prebuilt is vc26; the next OTA must carry a Plenum prebuilt with
+  versionCode ≥ 194 or this overlay shadows it (see 80-pixel-apps.md).
+- Next: step 2 (Termux workspace backend, NPU Gemma provider, LoRA toggles for llama.cpp).

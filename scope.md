@@ -213,3 +213,29 @@ tappable paths → in-app viewer with save-to-phone). Decided today with the use
   picker spinner, watchExit tests.
 - **Later add-on (user):** Media Creation → comrade ComfyUI (OpenAI-compatible image shim or provider).
 - Step 2 Task 4 (LoRA sliders) is still open.
+
+## 2026-11-09 — Remote tab layout + per-agent keys (user decisions, after first phone use)
+
+- **Left edge = the normal chats drawer** (same `ChatDrawerContent` as a chat): a tmux session is
+  "a conversation window", no back arrow. Supersedes the left-edge shelf from the step-3 entry.
+- **Shelf moves to the right edge**, opens ONLY from an edge swipe in the **top half** of the screen
+  (the user's back gesture uses the bottom half), and the panel is **half the screen tall** so it
+  doesn't hide the terminal. Swipes elsewhere must never open it (it made scrolling near impossible).
+- **Key sets per session**, chosen by session name (claude / opencode / anything else = generic),
+  copy/paste/send-file kept for all. Verified against installed versions 2026-11-09:
+  - Claude Code 2.1.319: Esc, Esc Esc, Shift+Tab (mode), Ctrl+O (transcript), Ctrl+T (todos),
+    Ctrl+C, `/model`, `/effort`, `/clear`, `/compact`, Ctrl+B (= tmux prefix, opens tmux's menu),
+    Ctrl+B Ctrl+B (tmux passes one Ctrl+B through = background the running task).
+  - opencode 2.2.5 (leader Ctrl+X): Shift+Tab (agent cycle, NOT Tab), leader+a (agent list),
+    leader+m (model list), Ctrl+P (command palette), leader+l (sessions = resume), leader+n (new =
+    clear), leader+c (compact), leader+u / leader+r (undo / redo), Ctrl+T (variant), Esc (interrupt).
+- **Hide `opencode-serve`** from the session list (it is the opencode server, not a chat).
+- **scp fix:** the Pixel's OpenSSH 10.6 scp uses SFTP, so the shell-quoted remote path arrived with
+  literal quotes ("dest open 'drop/…': No such file"). Use `-O` (legacy protocol, remote shell
+  expands the quoting) for upload and `-O -T` for download (strict filename check rejects the
+  quoted name). Tested from the phone both ways.
+- **tmux prefix moved to Ctrl+Space** (user, 2026-11-09; `~/.tmux.conf`, live on the server): Ctrl+B
+  now reaches Claude Code directly (background task). The claude key set gets one plain Ctrl+B and a
+  "tmux" button that sends Ctrl+Space (NUL) instead of Ctrl+B / Ctrl+B Ctrl+B.
+- **tmux sessions pinned ABOVE the chats** in the drawer (user 2026-11-09: "theyre all the way below everything").
+- Installed 07:03 (APK sha256 e59fbf36…). Accepted by user 2026-11-09: "thats so much more usable".

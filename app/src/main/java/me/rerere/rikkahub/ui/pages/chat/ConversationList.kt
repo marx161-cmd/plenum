@@ -90,12 +90,14 @@ fun ColumnScope.ConversationList(
     onPin: (Conversation) -> Unit = {},
     onMoveToAssistant: (Conversation) -> Unit = {},
     onMoveToFolder: (Conversation) -> Unit = {},
-    // Plenum: extra items after the conversations (the comrade tmux sessions section)
-    footer: (LazyListScope.() -> Unit)? = null,
+    // Plenum: extra items ABOVE the conversations (comrade's tmux sessions, pinned on top - user 2026-11-09);
+    // [topItemCount] = how many LazyColumn items they add, so scroll-to-current still lands on the right row
+    topItems: (LazyListScope.() -> Unit)? = null,
+    topItemCount: Int = 0,
 ) {
     var hasScrolledToCurrent by remember(current.id) { mutableStateOf(false) }
     // 列表顶部若放了 header，会话项在 LazyColumn 中的位置要往后挪一位
-    val headerCount = if (header != null) 1 else 0
+    val headerCount = (if (header != null) 1 else 0) + topItemCount
 
     LaunchedEffect(current.id, conversations.itemCount, hasScrolledToCurrent) {
         if (hasScrolledToCurrent) return@LaunchedEffect
@@ -122,6 +124,7 @@ fun ColumnScope.ConversationList(
                 header()
             }
         }
+        topItems?.invoke(this)
 
         if (conversations.itemCount == 0) {
             item {
@@ -187,7 +190,6 @@ fun ColumnScope.ConversationList(
                 }
             }
         }
-        footer?.invoke(this)
     }
 }
 

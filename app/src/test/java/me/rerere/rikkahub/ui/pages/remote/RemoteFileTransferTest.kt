@@ -22,6 +22,15 @@ class RemoteFileTransferTest {
         assertTrue(a.containsAll(listOf("-q", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "/tmp/x/shot.png")))
     }
 
+    /** OpenSSH 10.6 scp defaults to SFTP and would keep our shell quotes literally; -O = legacy protocol. */
+    @Test
+    fun scpUsesLegacyProtocol() {
+        assertEquals("-O", RemoteFileTransfer.uploadArgs(s, "/tmp/x/a.png", "a.png", "~/drop").first())
+        val d = RemoteFileTransfer.downloadArgs(s, "~/drop/a.png", "/tmp/a.png")
+        assertEquals("-O", d.first())
+        assertTrue("-T" in d)
+    }
+
     @Test
     fun safeRemoteNameStripsOddCharsAndAddsExtension() {
         assertEquals("my_photo.jpg", RemoteFileTransfer.safeRemoteName("my photo", "image/jpeg"))

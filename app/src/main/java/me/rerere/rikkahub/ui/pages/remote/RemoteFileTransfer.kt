@@ -12,7 +12,9 @@ data class CommandOutcome(val exitCode: Int, val stdout: String, val stderr: Str
 
 /** scp/ssh helpers for moving files between the phone and comrade's drop folder; arg builders are pure. */
 object RemoteFileTransfer {
-    private val SCP_OPTS = listOf("-q", "-o", "StrictHostKeyChecking=accept-new", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10")
+    // -O: the phone's OpenSSH 10.6 scp defaults to SFTP, which never runs the remote path through a shell,
+    // so our shell quoting arrived as literal quotes ("dest open 'drop/x': No such file"). Legacy protocol fixes it.
+    private val SCP_OPTS = listOf("-O", "-q", "-o", "StrictHostKeyChecking=accept-new", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10")
     private val SAFE_CHAR = Regex("""[^A-Za-z0-9._-]""")
 
     fun mkdirArgs(s: RemoteTerminalSettings, dropDir: String): List<String> =
@@ -29,7 +31,8 @@ object RemoteFileTransfer {
         RemoteCommands.sshBaseArgs(s) + listOf("--", "stat -L -c '%s %F' ${RemoteCommands.quoteRemotePath(remotePath)}")
 
     fun downloadArgs(s: RemoteTerminalSettings, remotePath: String, localPath: String): List<String> =
-        SCP_OPTS + listOf("${s.user}@${s.host}:${RemoteCommands.quoteRemotePath(remotePath)}", localPath)
+        // -T: the legacy protocol's strict filename check rejects the shell-quoted source name
+        SCP_OPTS + listOf("-T", "${s.user}@${s.host}:${RemoteCommands.quoteRemotePath(remotePath)}", localPath)
 
     const val MAX_DOWNLOAD_BYTES: Long = 64L * 1024 * 1024
 

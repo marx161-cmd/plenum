@@ -40,6 +40,10 @@ class RemoteCommandsTest {
         assertEquals(listOf("claude", "opencode", "zeal_render"), RemoteCommands.parseSessionList("claude\nopencode\nzeal_render\n", 0).getOrThrow())
 
     @Test
+    fun parseSessionListHidesOpencodeServe() =
+        assertEquals(listOf("claude", "opencode"), RemoteCommands.parseSessionList("claude\nopencode-serve\nopencode\n", 0).getOrThrow())
+
+    @Test
     fun parseSessionListHandlesNoServer() =
         assertEquals(emptyList<String>(), RemoteCommands.parseSessionList("no server running on /tmp/tmux-1000/default\n", 1).getOrThrow())
 

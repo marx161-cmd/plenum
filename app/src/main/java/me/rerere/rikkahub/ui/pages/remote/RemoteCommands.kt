@@ -44,9 +44,14 @@ object RemoteCommands {
     fun capturePaneArgs(s: RemoteTerminalSettings, session: String): List<String> =
         sshBaseArgs(s) + listOf("--", "tmux capture-pane -p -J -S -3000 -t ${shQuote(session)}")
 
+    /** Sessions that are services, not chats (2026-11-09): `opencode-serve` is the opencode server itself. */
+    val HIDDEN_SESSIONS = setOf("opencode-serve")
+
     /** `tmux list-sessions -F '#S'` output -> names; "no server running" is an empty list, anything else failed. */
     fun parseSessionList(output: String, exitCode: Int): Result<List<String>> {
-        if (exitCode == 0) return Result.success(output.lines().map { it.trim() }.filter { it.isNotEmpty() })
+        if (exitCode == 0) return Result.success(
+            output.lines().map { it.trim() }.filter { it.isNotEmpty() && it !in HIDDEN_SESSIONS }
+        )
         if (output.contains("no server running") || output.contains("no sessions")) return Result.success(emptyList())
         return Result.failure(IllegalStateException(output.trim().ifEmpty { "ssh exited with code $exitCode" }))
     }

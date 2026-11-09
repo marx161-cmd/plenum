@@ -1,5 +1,24 @@
 package me.rerere.rikkahub.ui.pages.remote
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material3.Surface
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import me.rerere.hugeicons.stroke.Command
+import me.rerere.rikkahub.ui.context.LocalNavController
+import me.rerere.rikkahub.ui.hooks.readStringPreference
+import me.rerere.rikkahub.ui.pages.chat.ChatDrawerContent
+import me.rerere.rikkahub.ui.pages.chat.ChatVM
+import org.koin.core.parameter.parametersOf
+import kotlin.uuid.Uuid
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,7 +61,6 @@ import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.CloudServer
 import me.rerere.hugeicons.stroke.Settings03
 import me.rerere.rikkahub.R
-import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.terminal.AppTerminalSessionClient
 import me.rerere.rikkahub.ui.components.terminal.AppTerminalViewClient
 import me.rerere.rikkahub.ui.components.terminal.TerminalPane
@@ -61,7 +79,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.ui.graphics.Color
@@ -165,39 +182,55 @@ fun RemotePage(initialSession: String? = null, vm: RemoteVM = koinViewModel()) {
     }
     val modifiers = remember(state.session) { TerminalModifierState() }
 
+    // Left edge = the normal chats drawer (a tmux session is "a conversation window", user 2026-11-09).
+    // The drawer view-model reuses the last opened chat so nothing new is created or marked as last.
+    val lastChatId = remember {
+        context.readStringPreference("lastConversationId")
+            ?.let { runCatching { Uuid.parse(it) }.getOrNull() } ?: Uuid.random()
+    }
+    val chatVm: ChatVM = koinViewModel(parameters = { parametersOf(lastChatId.toString()) })
+    val chatSettings by chatVm.settings.collectAsStateWithLifecycle()
+    val currentChat by chatVm.conversation.collectAsStateWithLifecycle()
+    val navController = LocalNavController.current
+    var shelfOpen by remember { mutableStateOf(false) }
+    BackHandler(enabled = shelfOpen) { shelfOpen = false }
+    BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
+
     RikkahubTheme(colorMode = ColorMode.DARK) {
-        // Buttons live in a shelf pulled in from the left screen edge, so the terminal keeps the full height
         ModalNavigationDrawer(
             drawerState = drawerState,
-            gesturesEnabled = true,
-            scrimColor = Color.Black.copy(alpha = 0.25f),
+            // swipes over the terminal must scroll it: the drawer opens from the edge strip or the menu button only
+            gesturesEnabled = drawerState.isOpen,
             drawerContent = {
-                ModalDrawerSheet(modifier = Modifier.width(236.dp)) {
-                    state.session?.let { session ->
-                        RemoteShelf(
-                            modifiers = modifiers,
-                            onSendText = { session.writeText(it) },
-                            onCopyLast = { copyOutputs(session, 1) },
-                            onCopyLast5 = { copyOutputs(session, 5) },
-                            onPaste = { pasteClipboard(session) },
-                            onSendFile = {
-                                scope.launch { drawerState.close() }
-                                pickFile.launch(arrayOf("*/*"))
-                            },
-                            onPeek = { peekLast(session) },
-                        )
-                    }
-                }
+                ChatDrawerContent(
+                    navController = navController,
+                    vm = chatVm,
+                    settings = chatSettings,
+                    current = currentChat,
+                    onOpenRemote = { name ->
+                        scope.launch { drawerState.close() }
+                        vm.open(name ?: settings.lastSession ?: DEFAULT_SESSION)
+                    },
+                )
             },
         ) {
+            Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
                 topBar = {
                     TopAppBar(
                         title = { Text(state.sessionName ?: stringResource(R.string.remote_title)) },
-                        navigationIcon = { BackButton() },
-                        actions = {
+                        navigationIcon = {
                             IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                                Icon(HugeIcons.Menu01, stringResource(R.string.remote_shelf))
+                                Icon(HugeIcons.Menu01, stringResource(R.string.remote_drawer_open))
+                            }
+                        },
+                        actions = {
+                            IconButton(onClick = { shelfOpen = !shelfOpen }) {
+                                Icon(
+                                    HugeIcons.Command,
+                                    stringResource(R.string.remote_shelf),
+                                    tint = if (shelfOpen) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                                )
                             }
                             IconButton(onClick = { vm.setComposeBar(!settings.composeBar) }) {
                                 Icon(
@@ -270,6 +303,67 @@ fun RemotePage(initialSession: String? = null, vm: RemoteVM = koinViewModel()) {
                             onClick = { vm.open(settings.lastSession ?: DEFAULT_SESSION) },
                             modifier = Modifier.align(Alignment.Center),
                         ) { Text(stringResource(R.string.remote_connect, settings.lastSession ?: DEFAULT_SESSION)) }
+                    }
+                }
+            }
+
+                val edgeTop = Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(top = 64.dp)
+                // top-half edge strips: the user's back gesture lives in the bottom half of both edges
+                EdgeSwipeStrip(
+                    fromLeft = true,
+                    modifier = Modifier.align(Alignment.TopStart).then(edgeTop),
+                    onSwipe = { scope.launch { drawerState.open() } },
+                )
+                EdgeSwipeStrip(
+                    fromLeft = false,
+                    modifier = Modifier.align(Alignment.TopEnd).then(edgeTop),
+                    onSwipe = { shelfOpen = true },
+                )
+                if (shelfOpen) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.25f))
+                            .pointerInput(Unit) { detectTapGestures { shelfOpen = false } },
+                    )
+                }
+                AnimatedVisibility(
+                    visible = shelfOpen,
+                    enter = slideInHorizontally { it },
+                    exit = slideOutHorizontally { it },
+                    modifier = Modifier.align(Alignment.TopEnd).then(edgeTop),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp),
+                        tonalElevation = 3.dp,
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .width(264.dp)
+                            .fillMaxHeight(0.5f)
+                            .pointerInput(Unit) {
+                                var total = 0f
+                                detectHorizontalDragGestures(onDragStart = { total = 0f }) { change, amount ->
+                                    total += amount
+                                    if (total > 48.dp.toPx()) {
+                                        change.consume()
+                                        shelfOpen = false
+                                    }
+                                }
+                            },
+                    ) {
+                        RemoteShelf(
+                            sessionName = state.sessionName,
+                            modifiers = modifiers,
+                            onSendKeys = { steps -> state.session?.let { sendKeySteps(scope, it, steps) } },
+                            onCopyLast = { state.session?.let { copyOutputs(it, 1) } },
+                            onCopyLast5 = { state.session?.let { copyOutputs(it, 5) } },
+                            onPaste = { state.session?.let { pasteClipboard(it) } },
+                            onSendFile = {
+                                shelfOpen = false
+                                pickFile.launch(arrayOf("*/*"))
+                            },
+                            onPeek = { state.session?.let { peekLast(it) } },
+                        )
                     }
                 }
             }
@@ -456,4 +550,36 @@ private fun ComposeBar(enabled: Boolean, onSend: (text: String, enter: Boolean) 
             style = MaterialTheme.typography.titleMedium,
         )
     }
+}
+
+/** Writes [steps] one after another; a pause lets a TUI see separate key presses (leader keys, ESC ESC, "/cmd" then Enter). */
+private fun sendKeySteps(scope: CoroutineScope, session: TerminalSession, steps: List<String>) {
+    scope.launch {
+        steps.forEachIndexed { index, step ->
+            if (index > 0) delay(if (step == "\r") 150 else 60)
+            session.writeText(step)
+        }
+    }
+}
+
+/** Invisible strip on one screen edge, top half only: a swipe inwards calls [onSwipe]; taps and vertical drags are ignored. */
+@Composable
+private fun EdgeSwipeStrip(fromLeft: Boolean, modifier: Modifier, onSwipe: () -> Unit) {
+    Box(
+        modifier = modifier
+            .width(18.dp)
+            .fillMaxHeight(0.5f)
+            .pointerInput(fromLeft) {
+                var total = 0f
+                var fired = false
+                detectHorizontalDragGestures(onDragStart = { total = 0f; fired = false }) { change, amount ->
+                    total += if (fromLeft) amount else -amount
+                    if (!fired && total > 32.dp.toPx()) {
+                        fired = true
+                        change.consume()
+                        onSwipe()
+                    }
+                }
+            },
+    )
 }

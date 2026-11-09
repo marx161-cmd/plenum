@@ -113,6 +113,8 @@ fun ChatDrawerContent(
     vm: ChatVM,
     settings: Settings,
     current: Conversation,
+    // set by the remote page: switch the attached tmux session in place instead of stacking another page
+    onOpenRemote: ((String?) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -353,8 +355,9 @@ fun ChatDrawerContent(
                     conversationToMoveFolder = it
                     showMoveToFolderSheet = true
                 },
-                footer = {
-                    // comrade's live tmux sessions, below the on-device chats (user request 2026-11-09)
+                topItemCount = 1 + (remoteSessions?.getOrNull()?.size?.takeIf { it > 0 } ?: 1),
+                topItems = {
+                    // comrade's live tmux sessions, pinned ABOVE the on-device chats (user request 2026-11-09)
                     item(key = "remote_header", contentType = "remote_header") {
                         Row(
                             modifier = Modifier
@@ -378,7 +381,7 @@ fun ChatDrawerContent(
                         DrawerEntry(
                             icon = HugeIcons.ComputerTerminal01,
                             text = name,
-                            onClick = { navController.navigate(Screen.Remote(session = name)) },
+                            onClick = { onOpenRemote?.invoke(name) ?: navController.navigate(Screen.Remote(session = name)) },
                         )
                     }
                     if (names.isEmpty()) {
@@ -387,7 +390,7 @@ fun ChatDrawerContent(
                                 icon = HugeIcons.ComputerTerminal01,
                                 text = remoteSessions?.exceptionOrNull()?.message?.lineSequence()?.firstOrNull()?.take(60)
                                     ?: stringResource(R.string.remote_drawer_open),
-                                onClick = { navController.navigate(Screen.Remote()) },
+                                onClick = { onOpenRemote?.invoke(null) ?: navController.navigate(Screen.Remote()) },
                             )
                         }
                     }

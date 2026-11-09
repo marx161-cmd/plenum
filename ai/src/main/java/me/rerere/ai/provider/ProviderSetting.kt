@@ -46,6 +46,7 @@ val ProviderSetting.supportsBuiltInSearch: Boolean
         is ProviderSetting.Google -> true
         is ProviderSetting.Claude -> true
         is ProviderSetting.Account -> true
+        is ProviderSetting.Npud -> false
     }
 
 @Serializable
@@ -298,6 +299,46 @@ sealed class ProviderSetting {
     ) : Account() {
         override fun withCredential(credential: OAuthCredential?): Account = copy(credential = credential)
 
+        override fun copyProvider(
+            id: Uuid,
+            enabled: Boolean,
+            name: String,
+            models: List<Model>,
+            customHeaders: List<CustomHeader>,
+            builtIn: Boolean,
+            description: @Composable (() -> Unit),
+            shortDescription: @Composable (() -> Unit),
+        ): ProviderSetting {
+            return this.copy(
+                id = id,
+                enabled = enabled,
+                name = name,
+                models = models,
+                customHeaders = customHeaders,
+                builtIn = builtIn,
+                description = description,
+                shortDescription = shortDescription,
+            )
+        }
+    }
+
+    /**
+     * On-device models served by npud, the NPU daemon running in the phone's Termux (Plenum shares its UID,
+     * so the Unix socket under `$PREFIX/tmp` is reachable). No API key, no base URL, non-streaming.
+     */
+    @Serializable
+    @SerialName("npud")
+    data class Npud(
+        override var id: Uuid = Uuid.random(),
+        override var enabled: Boolean = true,
+        override var name: String = "NPU (npud)",
+        override var models: List<Model> = emptyList(),
+        override val customHeaders: List<CustomHeader> = emptyList(),
+        @Transient override val builtIn: Boolean = false,
+        @Transient override val description: @Composable (() -> Unit) = {},
+        @Transient override val shortDescription: @Composable (() -> Unit) = {},
+        var socketPath: String = "/data/data/com.termux/files/usr/tmp/npud.sock",
+    ) : ProviderSetting() {
         override fun copyProvider(
             id: Uuid,
             enabled: Boolean,

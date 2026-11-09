@@ -123,6 +123,7 @@ fun ProviderConfigure(
                 disclaimer = stringResource(R.string.setting_provider_page_chatgpt_disclaimer),
             )
 
+            is ProviderSetting.Npud -> ProviderConfigureNpud(provider, onEdit)
             is ProviderSetting.Grok -> ProviderConfigureAccount(
                 provider = provider,
                 onEdit = onEdit,
@@ -131,6 +132,22 @@ fun ProviderConfigure(
                 disclaimer = stringResource(R.string.setting_provider_page_grok_disclaimer),
             )
         }
+    }
+}
+
+@Composable
+private fun ProviderConfigureNpud(
+    provider: ProviderSetting.Npud,
+    onEdit: (provider: ProviderSetting) -> Unit
+) {
+    CardGroup {
+        nameItem(provider, onEdit)
+        textFieldItem(
+            label = R.string.setting_provider_page_npud_socket,
+            value = provider.socketPath,
+            onValueChange = { onEdit(provider.copy(socketPath = it.trim())) },
+            isError = !provider.socketPath.startsWith("/"),
+        )
     }
 }
 

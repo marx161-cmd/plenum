@@ -153,3 +153,19 @@ llama.cpp's `llama-server` on comrade (RX 9060 XT, ROCm). It does not touch npud
 - OTA trap: the ROM prebuilt is vc26; the next OTA must carry a Plenum prebuilt with
   versionCode ≥ 194 or this overlay shadows it (see 80-pixel-apps.md).
 - Next: step 2 (Termux workspace backend, NPU Gemma provider, LoRA toggles for llama.cpp).
+
+## 2026-11-09 — Step 2, Tasks 1–3 done; Task 4 open
+
+- Termux workspace backend (9d506c7f), app wiring (50656e4a), npud provider (ea64209a), plus a
+  review fix pass (next commit). Workspace suite 64 tests, ai suite 296, app workspace/npud tests pass.
+- Deviation from the step-2 plan, on review: Termux **home is not approval-free**. Writable roots are
+  `~/plenum/<id>` and `$PREFIX/tmp` only; writes elsewhere (dotfiles, `~/.termux/boot`, `~/.ssh`) go
+  through the normal approval prompt, because a login shell would run them next. Tool paths are
+  normalized before the writable check (`..` traversal), timed-out commands kill their whole group,
+  a missing Termux folder is recreated instead of marking the workspace BROKEN, uploads get real paths.
+- Termux workspaces get their own system prompt (no proot mounts; `pkg install`; real permissions);
+  a Termux workspace delete keeps `~/plenum/<id>`.
+- npud: `ProviderSetting.Npud` (socket path only), NPU in the add-provider list, non-streaming.
+  `Types` (the per-model override type switch) deliberately does not include it.
+- **Task 4 (LoRA sliders) not implemented** in this session; the plan's Task 4 spec stands as written.
+- Plenum flavor hides the Local (proot) workspace type via `BuildConfig.TERMUX_WORKSPACE_ONLY`.

@@ -32,6 +32,16 @@ enum class WorkspaceType(val capabilities: WorkspaceCapabilities) {
             backgroundShell = false,
         )
     ),
+    /** Runs in the phone's Termux environment (the app shares Termux's UID); no rootfs install */
+    TERMUX(
+        WorkspaceCapabilities(
+            rootfs = false,
+            terminal = true,
+            localFiles = true,
+            fileWriteTools = true,
+            backgroundShell = true,
+        )
+    ),
 }
 
 /** 一种工作区能用哪些功能; 调用方按能力判断, 不直接比较类型 */

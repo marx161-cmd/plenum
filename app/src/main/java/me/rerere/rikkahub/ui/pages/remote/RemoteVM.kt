@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import me.rerere.rikkahub.data.datastore.RemoteTerminalSettings
 import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.service.RemoteReadAloudService
 
 class RemoteVM(
     private val manager: RemoteSessionManager,
@@ -158,6 +159,14 @@ class RemoteVM(
 
     fun setComposeBar(enabled: Boolean) {
         viewModelScope.launch { settingsStore.update { it.copy(remoteTerminal = it.remoteTerminal.copy(composeBar = enabled)) } }
+    }
+
+    /** tmux read-aloud toggle: persisted, then the mediaPlayback service is started/stopped (it watches the setting too). */
+    fun setReadAloud(context: Context, enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.update { it.copy(remoteTerminal = it.remoteTerminal.copy(readAloud = enabled)) }
+            if (enabled) RemoteReadAloudService.start(context) else RemoteReadAloudService.stop(context)
+        }
     }
 
     fun reconnect() = manager.reconnect()

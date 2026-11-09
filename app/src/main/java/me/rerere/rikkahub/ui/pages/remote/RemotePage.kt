@@ -58,11 +58,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Cancel01
+import me.rerere.hugeicons.stroke.VolumeHigh
+import me.rerere.hugeicons.stroke.VolumeOff
 import me.rerere.hugeicons.stroke.CloudServer
 import me.rerere.hugeicons.stroke.Settings03
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.terminal.AppTerminalSessionClient
 import me.rerere.rikkahub.ui.components.terminal.AppTerminalViewClient
+import me.rerere.rikkahub.service.RemoteReadAloudService
 import me.rerere.rikkahub.ui.components.terminal.TerminalPane
 import me.rerere.rikkahub.ui.theme.ColorMode
 import me.rerere.rikkahub.ui.theme.RikkahubTheme
@@ -157,6 +160,10 @@ fun RemotePage(initialSession: String? = null, vm: RemoteVM = koinViewModel()) {
             state.session == null -> vm.open(settings.lastSession ?: DEFAULT_SESSION)
         }
     }
+    // the toggle survives restarts: entering the screen with it on brings the voice service back (start is idempotent)
+    LaunchedEffect(settings.readAloud) {
+        if (settings.readAloud) RemoteReadAloudService.start(context)
+    }
 
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val viewing by vm.viewing.collectAsStateWithLifecycle()
@@ -225,6 +232,14 @@ fun RemotePage(initialSession: String? = null, vm: RemoteVM = koinViewModel()) {
                             }
                         },
                         actions = {
+                            // tmux read-aloud of the open session (scope.md 2026-11-09): Plenum's TTS = comrade's Kokoro
+                            IconButton(onClick = { vm.setReadAloud(context, !settings.readAloud) }) {
+                                Icon(
+                                    if (settings.readAloud) HugeIcons.VolumeHigh else HugeIcons.VolumeOff,
+                                    stringResource(R.string.remote_read_aloud),
+                                    tint = if (settings.readAloud) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                                )
+                            }
                             IconButton(onClick = { shelfOpen = !shelfOpen }) {
                                 Icon(
                                     HugeIcons.Command,

@@ -42,7 +42,8 @@ class TermuxWorkspaceBackendTest {
     @Test
     fun layoutPointsIntoTermuxHome() {
         assertEquals("${env.home}/plenum/ws1", backend.layout.workspaceDir)
-        assertEquals(listOf("${env.home}/plenum/ws1", env.home, "${env.prefix}/tmp"), backend.layout.writableRoots)
+        // Termux home itself is NOT approval-free: dotfiles (~/.bashrc, ~/.termux/boot/*) run on the next login shell
+        assertEquals(listOf("${env.home}/plenum/ws1", "${env.prefix}/tmp"), backend.layout.writableRoots)
         assertEquals(env.bash, backend.shell())
         assertTrue(env.isAvailable())
     }
@@ -82,6 +83,27 @@ class TermuxWorkspaceBackendTest {
         assertTrue(String(cmd.readOutput(0, 1024)).startsWith("started"))
         cmd.kill()
         assertNotEquals(0, cmd.waitFor())
+    }
+
+    @Test
+    fun timedOutCommandLeavesNoChildrenBehind() {
+        val marker = "sleep 37.31"
+        val r = backend.executeCommand("$marker & $marker", cwd = "", timeoutMillis = 500, stdin = null)
+        assertTrue(r.timedOut)
+        val deadline = System.currentTimeMillis() + 3_000
+        var survivors = pgrep(marker)
+        while (survivors.isNotEmpty() && System.currentTimeMillis() < deadline) {
+            Thread.sleep(100)
+            survivors = pgrep(marker)
+        }
+        assertEquals("children survived the timeout: $survivors", emptyList<String>(), survivors)
+    }
+
+    private fun pgrep(pattern: String): List<String> {
+        // "[s]leep ..." matches the sleeps but not this sh wrapper's own command line
+        val bracketed = "[" + pattern.first() + "]" + pattern.drop(1)
+        val p = ProcessBuilder("/bin/sh", "-c", "pgrep -f -- '$bracketed' || true").redirectErrorStream(true).start()
+        return p.inputStream.bufferedReader().readText().trim().lines().filter { it.isNotBlank() }
     }
 
     @Test

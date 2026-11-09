@@ -8,6 +8,7 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.db.entity.WorkspaceEntity
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.workspace.WorkspaceLayout
+import me.rerere.workspace.termux.TermuxEnvironment
 import me.rerere.workspace.WorkspaceManager
 import me.rerere.workspace.WorkspaceShellStatus
 import java.io.ByteArrayOutputStream
@@ -297,7 +298,7 @@ private fun buildTermuxWorkspacePrompt(
         "- The workspace directory is `${layout.workspaceDir}`. Use it as your working directory; files written there persist across turns of this conversation."
     )
     appendLine(
-        "- All paths passed to workspace tools must be absolute (for example `${layout.workspaceDir}/notes.md`). Termux's home is `${layout.writableRoots.getOrNull(1) ?: "/data/data/com.termux/files/home"}` and its prefix is `${'$'}PREFIX`."
+        "- All paths passed to workspace tools must be absolute (for example `${layout.workspaceDir}/notes.md`). Termux's home is `${TermuxEnvironment().home}` and its prefix is `${TermuxEnvironment().prefix}`. Writes inside the workspace directory and `${TermuxEnvironment().prefix}/tmp` need no approval; writes anywhere else (including Termux's dotfiles) ask the user first."
     )
     appendLine(
         "- Install missing tools with `pkg install <name>` (Termux's package manager). Avoid destructive or system-wide changes unless the user asks for them."

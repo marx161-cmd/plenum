@@ -57,23 +57,29 @@ class WorkspaceRepository(
             // 文件不在本机的工作区 (如远程) 没有本地目录和 Rootfs
             if (!workspace.capabilities().localFiles) continue
             val dir = localFilesDir(workspace)
-            if (!dir.exists()) {
-                // 目录缺失时不删除记录(例如恢复备份后工作区文件未随数据库一起恢复),
-                // 仅标记为 BROKEN 以保留记录与助手绑定, 避免误删用户工作区
-                Log.w(TAG, "Workspace directory missing, marking as broken: id=${workspace.id}, root=${workspace.root}")
-                if (workspace.shellStatus != WorkspaceShellStatus.BROKEN.name) {
-                    updateShellState(workspace.id, WorkspaceShellStatus.BROKEN.name)
+            when (integrityActionFor(workspace, dirExists = dir.exists(), hasRootfs = manager.hasRootfs(workspace.root))) {
+                IntegrityAction.NONE -> Unit
+                IntegrityAction.MARK_BROKEN -> {
+                    // 目录缺失时不删除记录(例如恢复备份后工作区文件未随数据库一起恢复),
+                    // 仅标记为 BROKEN 以保留记录与助手绑定, 避免误删用户工作区
+                    Log.w(TAG, "Workspace directory missing, marking as broken: id=${workspace.id}, root=${workspace.root}")
+                    if (workspace.shellStatus != WorkspaceShellStatus.BROKEN.name) {
+                        updateShellState(workspace.id, WorkspaceShellStatus.BROKEN.name)
+                    }
                 }
-                continue
-            }
-            val statusName = workspace.shellStatus
-            // Termux workspaces have no rootfs by design; only proot workspaces can lose theirs
-            if (workspace.capabilities().rootfs &&
-                (statusName == WorkspaceShellStatus.READY.name || statusName == WorkspaceShellStatus.INSTALLING.name) &&
-                !manager.hasRootfs(workspace.root)
-            ) {
-                Log.w(TAG, "Rootfs missing, resetting shell status: id=${workspace.id}")
-                updateShellState(workspace.id, WorkspaceShellStatus.DISABLED.name)
+                IntegrityAction.DISABLE_SHELL -> {
+                    Log.w(TAG, "Rootfs missing, resetting shell status: id=${workspace.id}")
+                    updateShellState(workspace.id, WorkspaceShellStatus.DISABLED.name)
+                }
+                IntegrityAction.RECREATE_READY -> {
+                    // A Termux workspace is just a folder in Termux's home: recreate it and keep the shell usable
+                    // (nothing else could ever set it back to READY - there is no rootfs to install).
+                    Log.w(TAG, "Termux workspace directory missing, recreating: id=${workspace.id}, root=${workspace.root}")
+                    dir.mkdirs()
+                    if (workspace.shellStatus != WorkspaceShellStatus.READY.name) {
+                        updateShellState(workspace.id, WorkspaceShellStatus.READY.name)
+                    }
+                }
             }
         }
     }
@@ -541,4 +547,19 @@ fun localFilesDirOf(workspace: WorkspaceEntity, manager: WorkspaceManager, env: 
     workspace.isTermux() -> TermuxWorkspaceBackend.workspaceDir(env, workspace.root)
     workspace.capabilities().localFiles -> manager.filesDir(workspace.root)
     else -> error("Workspace files are not on this device: ${workspace.id}")
+}
+
+/** What [WorkspaceRepository.checkIntegrity] does to one workspace at app start. */
+enum class IntegrityAction { NONE, MARK_BROKEN, DISABLE_SHELL, RECREATE_READY }
+
+/**
+ * Pure decision behind checkIntegrity. Termux workspaces have no rootfs by design and their directory is
+ * recreatable, so a missing folder is repaired instead of marking the workspace BROKEN for good.
+ */
+fun integrityActionFor(workspace: WorkspaceEntity, dirExists: Boolean, hasRootfs: Boolean): IntegrityAction {
+    if (workspace.isTermux()) return if (dirExists) IntegrityAction.NONE else IntegrityAction.RECREATE_READY
+    if (!dirExists) return IntegrityAction.MARK_BROKEN
+    val status = workspace.shellStatus
+    val shellOn = status == WorkspaceShellStatus.READY.name || status == WorkspaceShellStatus.INSTALLING.name
+    return if (workspace.capabilities().rootfs && shellOn && !hasRootfs) IntegrityAction.DISABLE_SHELL else IntegrityAction.NONE
 }

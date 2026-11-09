@@ -437,12 +437,20 @@ private suspend fun WorkspaceRepository.readImageInRootfs(
     )
 }
 
-private fun kotlinx.serialization.json.JsonObject.absolutePath(name: String): String {
-    val path = string(name)?.replace('\\', '/')?.trim() ?: error("$name is required")
+private fun kotlinx.serialization.json.JsonObject.absolutePath(name: String): String =
+    normalizeToolPath(string(name) ?: error("$name is required"), name)
+
+/**
+ * Absolute, NUL-free, with `.` and `..` resolved lexically. The writable-root check below is a prefix match,
+ * so `..` must be collapsed BEFORE it - otherwise `<workspace>/../../usr/etc/x` counts as inside the workspace
+ * and skips approval while the kernel writes outside it. Harmless under proot, real on the Termux backend.
+ */
+internal fun normalizeToolPath(raw: String, name: String = "path"): String {
+    val path = raw.replace('\\', '/').trim()
     require(path.isNotBlank()) { "$name is required" }
-    require(path.startsWith("/")) { "$name must be an absolute path inside Rootfs" }
+    require(path.startsWith("/")) { "$name must be an absolute path" }
     require(!path.contains('\u0000')) { "$name contains invalid character" }
-    return path
+    return java.nio.file.Paths.get(path).normalize().toString().ifEmpty { "/" }
 }
 
 // 免强制审批的可写安全区由工作区后端给出, 本地为工作区文件目录、临时目录和技能目录

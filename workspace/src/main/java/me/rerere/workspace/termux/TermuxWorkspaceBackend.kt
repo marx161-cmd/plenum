@@ -14,6 +14,7 @@ import me.rerere.workspace.shellQuote
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.UUID
 
 /**
  * Workspace that runs inside the phone's Termux environment. No rootfs: files are plain
@@ -117,12 +118,33 @@ class TermuxWorkspaceBackend(
         }
         val workingDir = fileSystem.resolve(areaRoot(WorkspaceStorageArea.FILES), cwd)
         require(workingDir.isDirectory) { "Working directory does not exist: $cwd" }
-        val process = ProcessBuilder(environment.bash, "-lc", command)
+        // Same setsid wrapper as background commands: the inner login shell is a session leader whose pid is in
+        // pidFile, so a timeout or cancel kills the whole tree (a bare destroyForcibly() would orphan `sleep`,
+        // dev servers etc. - on the real device, as the system UID, forever).
+        val pidDir = File("${environment.prefix}/tmp/plenum-fg").also { it.mkdirs() }
+        val pidFile = File(pidDir, "${UUID.randomUUID()}.pid")
+        val process = ProcessBuilder(environment.bash, "-c", trackedLoginShell(command, pidFile))
             .directory(workingDir)
             .redirectErrorStream(false)
             .also { it.environment().clear(); it.environment().putAll(environment.env()) }
             .start()
-        return process.readResult(timeoutMillis, stdin)
+        try {
+            return process.readResult(timeoutMillis, stdin) { killProcessGroup(environment, pidFile, this) }
+        } finally {
+            pidFile.delete()
+        }
+    }
+
+    /**
+     * `setsid -w bash -c 'echo $$ > pidFile; exec bash -lc <command>'`: the inner shell records its own pid, then
+     * becomes the command. Under `setsid -w` it is a session/group leader, so `kill -- -pid` reaches the whole tree;
+     * `-w` keeps the outer process alive until the command exits so exit status and pipes still work. Without
+     * util-linux (no setsid) the command runs in our group and kills target the pid alone.
+     */
+    private fun trackedLoginShell(command: String, pidFile: File): String {
+        val inner = "echo \$\$ > ${pidFile.path.shellQuote()}; exec ${environment.bash} -lc ${command.shellQuote()}"
+        return "if command -v setsid >/dev/null 2>&1; then exec setsid -w ${environment.bash} -c ${inner.shellQuote()}; " +
+            "else exec ${environment.bash} -c ${inner.shellQuote()}; fi"
     }
 
     override fun startBackgroundCommand(command: String, cwd: String, id: String): WorkspaceBackgroundCommand {
@@ -133,14 +155,7 @@ class TermuxWorkspaceBackend(
         val logDir = File("${environment.prefix}/tmp/plenum-bg").also { it.mkdirs() }
         val logFile = File(logDir, "$id.log").also { it.writeBytes(ByteArray(0)) }
         val pidFile = File(logDir, "$id.pid").also { it.delete() }
-        // The inner shell records its own pid, then becomes the command. Under `setsid -w` it is a
-        // session/group leader, so kill() can TERM the whole tree; `-w` keeps the outer process
-        // alive until the command exits so waitFor() still reports its status. Without util-linux
-        // (no setsid) the command runs in our group and kill() targets the pid alone.
-        val inner = "echo \$\$ > ${pidFile.path.shellQuote()}; exec ${environment.bash} -lc ${command.shellQuote()}"
-        val wrapped = "if command -v setsid >/dev/null 2>&1; then exec setsid -w ${environment.bash} -c ${inner.shellQuote()}; " +
-            "else exec ${environment.bash} -c ${inner.shellQuote()}; fi"
-        val process = ProcessBuilder(environment.bash, "-c", wrapped)
+        val process = ProcessBuilder(environment.bash, "-c", trackedLoginShell(command, pidFile))
             .directory(workingDir)
             .redirectErrorStream(true)
             .redirectOutput(logFile)
@@ -166,9 +181,12 @@ class TermuxWorkspaceBackend(
 
         fun layoutOf(environment: TermuxEnvironment, root: String): WorkspaceLayout {
             val dir = workspaceDir(environment, root).path
+            // Termux home is deliberately NOT approval-free: ~/.bashrc, ~/.profile, ~/.termux/boot/* and
+            // ~/.ssh run on the next login shell / boot, which would let an unapproved write bypass the
+            // workspace_shell approval gate. Writes there go through the normal approval prompt.
             return WorkspaceLayout(
                 workspaceDir = dir,
-                writableRoots = listOf(dir, environment.home, "${environment.prefix}/tmp"),
+                writableRoots = listOf(dir, "${environment.prefix}/tmp"),
             )
         }
     }

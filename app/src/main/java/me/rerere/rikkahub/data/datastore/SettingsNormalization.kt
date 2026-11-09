@@ -46,14 +46,17 @@ internal fun Settings.withBuiltInDefaults(): Settings {
         }
     }
     // Plenum: comrade's Kokoro is the voice unless the user picked another provider themselves
+    // (the switch happens ONCE, when Kokoro is first seeded - this runs after every update, and picking
+    // System TTS by hand must stick; review finding 2026-11-09)
     var selectedTTSProviderId = this.selectedTTSProviderId
     if (BuildConfig.IS_PLENUM) {
+        val firstSeed = ttsProviders.none { it.id == PLENUM_KOKORO_TTS_ID }
         PLENUM_TTS_PROVIDERS.forEach { plenumProvider ->
             if (ttsProviders.none { provider -> provider.id == plenumProvider.id }) {
                 ttsProviders.add(plenumProvider.copyProvider())
             }
         }
-        if (selectedTTSProviderId == DEFAULT_SYSTEM_TTS_ID) selectedTTSProviderId = PLENUM_KOKORO_TTS_ID
+        if (firstSeed && selectedTTSProviderId == DEFAULT_SYSTEM_TTS_ID) selectedTTSProviderId = PLENUM_KOKORO_TTS_ID
     }
     return copy(
         providers = providers,

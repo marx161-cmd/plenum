@@ -28,4 +28,12 @@ class PlenumTtsDefaultsTest {
         val s = Settings().withBuiltInDefaults().withBuiltInDefaults()
         assertEquals(1, s.ttsProviders.count { it.id == PLENUM_KOKORO_TTS_ID })
     }
+
+    /** Review finding 2026-11-09: the seed must switch the selection ONCE, not on every normalization. */
+    @Test
+    fun systemTtsStaysSelectedOncePlenumIsSeeded() {
+        val seeded = Settings().withBuiltInDefaults()
+        val s = seeded.copy(selectedTTSProviderId = DEFAULT_SYSTEM_TTS_ID).withBuiltInDefaults()
+        assertEquals(DEFAULT_SYSTEM_TTS_ID, s.selectedTTSProviderId)
+    }
 }

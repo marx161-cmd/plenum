@@ -136,6 +136,9 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
         json(S3_CONFIG, Settings::s3Config) { copy(s3Config = it) },
         json(UPLOAD_S3_CONFIG, Settings::uploadS3Config) { copy(uploadS3Config = it) },
 
+        // Plenum: Remote screen (comrade tmux over ssh) - found unregistered by SettingsFieldsTest on 2026-11-09
+        json(REMOTE_TERMINAL, Settings::remoteTerminal) { copy(remoteTerminal = it) },
+
         // 媒体生成
         json(MEDIA_GENERATION_PROVIDERS, Settings::mediaGenerationProviders) { copy(mediaGenerationProviders = it) },
 

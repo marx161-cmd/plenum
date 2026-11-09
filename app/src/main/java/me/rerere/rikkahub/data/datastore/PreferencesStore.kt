@@ -149,6 +149,8 @@ class SettingsStore internal constructor(
         // S3
         val S3_CONFIG = stringPreferencesKey("s3_config")
         val UPLOAD_S3_CONFIG = stringPreferencesKey("upload_s3_config")
+        // Plenum Remote screen (host/login/drop folder/last session/compose bar/read-aloud); was never persisted before 2026-11-09
+        val REMOTE_TERMINAL = stringPreferencesKey("remote_terminal")
 
         // 媒体生成
         val MEDIA_GENERATION_PROVIDERS = stringPreferencesKey("media_generation_providers")

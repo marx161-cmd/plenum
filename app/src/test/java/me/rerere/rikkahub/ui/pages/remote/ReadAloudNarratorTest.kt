@@ -166,4 +166,39 @@ class ReadAloudNarratorTest {
         n.onFrame(frame(USER_ECHO, PARA_1, DONE_LINE, CHROME))   // seeds again
         assertEquals(emptyList<String>(), n.onFrame(frame(USER_ECHO, PARA_1, DONE_LINE, CHROME)))
     }
+
+    // --- review findings 2026-11-09 ---
+
+    @Test
+    fun resultContinuationCutAtTopNotSpoken() {
+        val n = primed()
+        val f1 = frame(RESULT_ONLY, SPINNER, CHROME)
+        n.onFrame(f1); n.onFrame(f1)
+        // the `⎿ $ cmd` line scrolled off the top; its continuation lines remain as a block of their own
+        val f2 = frame("     echo \"--- listeners:\" && ss -ltnp | rg 8774", PARA_1, SPINNER, CHROME)
+        n.onFrame(f2)
+        assertEquals(emptyList<String>(), n.onFrame(f2).filter { it.contains("listeners") })
+    }
+
+    @Test
+    fun repeatedApprovalPromptSpokenAgain() {
+        val n = primed()
+        val ask = frame(USER_ECHO, TOOL_BLOCK, APPROVAL, CHROME)
+        n.onFrame(ask)
+        assertTrue(n.onFrame(ask).any { it.contains("Do you want") })
+        val idle = frame(USER_ECHO, SPINNER, CHROME)
+        n.onFrame(idle); n.onFrame(idle)
+        n.onFrame(ask)
+        assertTrue(n.onFrame(ask).any { it.contains("Do you want") })
+    }
+
+    @Test
+    fun shortNewBlockThatPrefixesOldParagraphIsSpoken() {
+        val n = primed()
+        n.onFrame(frame(USER_ECHO, PARA_1, DONE_LINE, CHROME))
+        n.onFrame(frame(USER_ECHO, PARA_1, DONE_LINE, CHROME))
+        val f = frame(USER_ECHO, "● Let me look", "✻ Worked for 2m 1s · done 4:30 PM", CHROME)
+        n.onFrame(f)
+        assertEquals(listOf("Let me look"), n.onFrame(f).filter { it != "Done" })
+    }
 }

@@ -101,6 +101,8 @@ data class RemoteTerminalSettings(
     val lastSession: String? = null,
     // a real Android text field under the terminal (autocorrect, suggestions); off = raw terminal input only
     val composeBar: Boolean = true,
+    // tmux read-aloud of the open session through Plenum's TTS (RemoteReadAloudService), survives restarts
+    val readAloud: Boolean = false,
 )
 
 @Serializable

@@ -1260,6 +1260,10 @@
   <string name="remote_save_failed">Save failed: %s</string>
   <string name="remote_save">Save</string>
   <string name="remote_open_externally">Open with…</string>
+  <string name="remote_read_aloud">Read aloud</string>
+  <string name="remote_read_aloud_reading">Reading %s aloud</string>
+  <string name="remote_read_aloud_stop">Stop</string>
+  <string name="remote_read_aloud_started">Reading %s</string>
   <string name="share_send_to_comrade">Send to comrade terminal</string>
   <string name="share_send_to_comrade_desc">scp into ~/drop on comrade and type the path into the attached session</string>
   <string name="extensions_page_workspace">Workspace</string>

@@ -1,10 +1,7 @@
 package me.rerere.rikkahub.ui.pages.extensions.workspace
 
-import android.graphics.Typeface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,8 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +28,6 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,22 +36,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.content.res.ResourcesCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.termux.terminal.TerminalSession
-import com.termux.view.TerminalView
 import kotlinx.coroutines.flow.flowOf
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.nav.BackButton
+import me.rerere.rikkahub.ui.components.terminal.TerminalPane
 import me.rerere.rikkahub.ui.theme.ColorMode
 import me.rerere.rikkahub.ui.theme.RikkahubTheme
 import org.koin.androidx.compose.koinViewModel
@@ -285,146 +274,11 @@ private fun WorkspaceTerminalTabContent(
     tab: WorkspaceTerminalTab,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val terminalTextSizePx = with(LocalDensity.current) { 12.sp.roundToPx() }
-    val terminalTypeface = remember(context) {
-        ResourcesCompat.getFont(context, R.font.jetbrains_mono) ?: Typeface.MONOSPACE
-    }
-    var controlDown by remember(tab.id) { mutableStateOf(false) }
-    var altDown by remember(tab.id) { mutableStateOf(false) }
-    val viewClient = remember(tab.id) {
-        WorkspaceTerminalViewClient(context)
-    }
-    viewClient.controlDown = controlDown
-    viewClient.altDown = altDown
-
-    DisposableEffect(tab.id, viewClient) {
-        onDispose {
-            if (tab.client.terminalView === viewClient.terminalView) {
-                tab.client.terminalView = null
-            }
-            viewClient.terminalView = null
-        }
-    }
-
-    Column(modifier = modifier) {
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-        ) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { viewContext ->
-                    TerminalView(viewContext, null).apply {
-                        isFocusable = true
-                        isFocusableInTouchMode = true
-                        setTextSize(terminalTextSizePx)
-                        setTypeface(terminalTypeface)
-                        setTerminalViewClient(viewClient)
-                        attachSession(tab.session)
-                        tab.client.terminalView = this
-                        viewClient.terminalView = this
-                        post {
-                            viewClient.focusAndShowKeyboard()
-                        }
-                    }
-                },
-                update = { terminalView ->
-                    terminalView.isFocusable = true
-                    terminalView.isFocusableInTouchMode = true
-                    terminalView.setTextSize(terminalTextSizePx)
-                    terminalView.setTypeface(terminalTypeface)
-                    terminalView.setTerminalViewClient(viewClient)
-                    tab.client.terminalView = terminalView
-                    viewClient.terminalView = terminalView
-                    terminalView.attachSession(tab.session)
-                    terminalView.onScreenUpdated()
-                },
-            )
-            if (tab.finished) {
-                Text(
-                    text = stringResource(R.string.workspace_terminal_exited),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(12.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
-                )
-            }
-        }
-        TerminalExtraKeysBar(
-            controlDown = controlDown,
-            altDown = altDown,
-            onControlToggle = { controlDown = !controlDown },
-            onAltToggle = { altDown = !altDown },
-            onSendText = { tab.session.writeText(it) },
-        )
-    }
-}
-
-@Composable
-private fun TerminalExtraKeysBar(
-    controlDown: Boolean,
-    altDown: Boolean,
-    onControlToggle: () -> Unit,
-    onAltToggle: () -> Unit,
-    onSendText: (String) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TerminalExtraKey("ESC") { onSendText("\u001B") }
-        TerminalExtraKey("TAB") { onSendText("\t") }
-        TerminalExtraKey("CTRL", selected = controlDown, onClick = onControlToggle)
-        TerminalExtraKey("ALT", selected = altDown, onClick = onAltToggle)
-        TerminalExtraKey("-") { onSendText("-") }
-        TerminalExtraKey("/") { onSendText("/") }
-        TerminalExtraKey("|") { onSendText("|") }
-        TerminalExtraKey("←") { onSendText("\u001B[D") }
-        TerminalExtraKey("↓") { onSendText("\u001B[B") }
-        TerminalExtraKey("↑") { onSendText("\u001B[A") }
-        TerminalExtraKey("→") { onSendText("\u001B[C") }
-        TerminalExtraKey("HOME") { onSendText("\u001B[H") }
-        TerminalExtraKey("END") { onSendText("\u001B[F") }
-    }
-}
-
-@Composable
-private fun TerminalExtraKey(
-    label: String,
-    selected: Boolean = false,
-    onClick: () -> Unit,
-) {
-    Text(
-        text = label,
-        modifier = Modifier
-            .background(
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-                },
-                shape = RoundedCornerShape(6.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        style = MaterialTheme.typography.labelMedium,
-        color = if (selected) {
-            MaterialTheme.colorScheme.onPrimary
-        } else {
-            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f)
-        },
+    TerminalPane(
+        session = tab.session,
+        client = tab.client,
+        finished = tab.finished,
+        finishedText = stringResource(R.string.workspace_terminal_exited),
+        modifier = modifier,
     )
-}
-
-private fun TerminalSession.writeText(text: String) {
-    val bytes = text.toByteArray()
-    write(bytes, 0, bytes.size)
 }

@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -59,6 +60,9 @@ import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ChartColumn
 import me.rerere.hugeicons.stroke.ComputerTerminal01
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
+import me.rerere.rikkahub.ui.pages.remote.RemoteSessionManager
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Folder01
 import me.rerere.hugeicons.stroke.FolderAdd
@@ -119,6 +123,11 @@ fun ChatDrawerContent(
     val drawerVm: ChatDrawerVM = koinViewModel(viewModelStoreOwner = activity)
 
     val conversations = drawerVm.conversations.collectAsLazyPagingItems()
+    val remoteSessionManager = koinInject<RemoteSessionManager>()
+    var remoteSessionsRefresh by remember { mutableIntStateOf(0) }
+    val remoteSessions by produceState<Result<List<String>>?>(initialValue = null, remoteSessionsRefresh) {
+        value = remoteSessionManager.listSessions()
+    }
     val folders by drawerVm.folders.collectAsStateWithLifecycle()
     val selectedFolderId by drawerVm.selectedFolderId.collectAsStateWithLifecycle()
     val memoryDreaming by drawerVm.memoryDreaming.collectAsStateWithLifecycle()
@@ -343,6 +352,45 @@ fun ChatDrawerContent(
                 onMoveToFolder = {
                     conversationToMoveFolder = it
                     showMoveToFolderSheet = true
+                },
+                footer = {
+                    // comrade's live tmux sessions, below the on-device chats (user request 2026-11-09)
+                    item(key = "remote_header", contentType = "remote_header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 4.dp, top = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.remote_drawer_section),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(onClick = { remoteSessionsRefresh++ }) {
+                                Icon(HugeIcons.ComputerTerminal01, stringResource(R.string.remote_drawer_open), modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                    val names = remoteSessions?.getOrNull().orEmpty()
+                    items(names, key = { "remote_$it" }) { name ->
+                        DrawerEntry(
+                            icon = HugeIcons.ComputerTerminal01,
+                            text = name,
+                            onClick = { navController.navigate(Screen.Remote(session = name)) },
+                        )
+                    }
+                    if (names.isEmpty()) {
+                        item(key = "remote_open") {
+                            DrawerEntry(
+                                icon = HugeIcons.ComputerTerminal01,
+                                text = remoteSessions?.exceptionOrNull()?.message?.lineSequence()?.firstOrNull()?.take(60)
+                                    ?: stringResource(R.string.remote_drawer_open),
+                                onClick = { navController.navigate(Screen.Remote()) },
+                            )
+                        }
+                    }
                 }
             )
 
@@ -438,15 +486,6 @@ fun ChatDrawerContent(
                     },
                 )
 
-                DrawerAction(
-                    icon = {
-                        Icon(HugeIcons.ComputerTerminal01, stringResource(R.string.remote_title))
-                    },
-                    label = { Text(stringResource(R.string.remote_title)) },
-                    onClick = {
-                        navController.navigate(Screen.Remote)
-                    },
-                )
                 DrawerAction(
                     icon = {
                         Icon(HugeIcons.ChartColumn, "统计数据")
@@ -874,7 +913,8 @@ private fun DrawerAction(
         modifier = modifier,
         color = MaterialTheme.colorScheme.primaryContainer,
         shape = CircleShape,
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        // onSurface was invisible on primaryContainer in the Plenum teal theme (2026-11-09)
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ) {
         Tooltip(
             tooltip = {

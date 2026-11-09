@@ -89,7 +89,7 @@ fun ShareHandlerPage(text: String, image: String?) {
                     Surface(
                         onClick = {
                             remoteSessions.pendingUpload.value = image.toUri()
-                            navController.navigate(Screen.Remote)
+                            navController.navigate(Screen.Remote())
                         },
                         tonalElevation = 4.dp,
                         shape = MaterialTheme.shapes.medium,

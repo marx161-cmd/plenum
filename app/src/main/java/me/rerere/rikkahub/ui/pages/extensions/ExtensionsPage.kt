@@ -83,7 +83,7 @@ fun ExtensionsPage() {
                         supportingContent = { Text(stringResource(R.string.extensions_page_workspace_desc)) },
                     )
                     item(
-                        onClick = { navController.navigate(Screen.Remote) },
+                        onClick = { navController.navigate(Screen.Remote()) },
                         leadingContent = { CardGroupIcon(HugeIcons.ComputerTerminal01, containerColor = containerColor, contentColor = contentColor) },
                         headlineContent = { Text(stringResource(R.string.extensions_page_remote)) },
                         supportingContent = { Text(stringResource(R.string.extensions_page_remote_desc)) },

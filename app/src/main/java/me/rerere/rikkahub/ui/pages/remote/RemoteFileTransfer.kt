@@ -23,6 +23,39 @@ object RemoteFileTransfer {
 
     fun remoteDropPath(dropDir: String, remoteName: String): String = dropDir.trimEnd('/') + "/" + remoteName
 
+    /** `stat -c '%s %F'` -> "<bytes> <type>" on comrade. */
+    fun statArgs(s: RemoteTerminalSettings, remotePath: String): List<String> =
+        RemoteCommands.sshBaseArgs(s) + listOf("--", "stat", "-c", "%s %F", remotePath)
+
+    fun downloadArgs(s: RemoteTerminalSettings, remotePath: String, localPath: String): List<String> =
+        SCP_OPTS + listOf("${s.user}@${s.host}:$remotePath", localPath)
+
+    const val MAX_DOWNLOAD_BYTES: Long = 64L * 1024 * 1024
+
+    /**
+     * Fetch [remotePath] into `cacheDir/remote-view/<basename>`: stat first (must be a regular file under
+     * [MAX_DOWNLOAD_BYTES]), then scp. Failures carry the remote tool's own message.
+     */
+    suspend fun download(
+        s: RemoteTerminalSettings,
+        remotePath: String,
+        cacheDir: java.io.File,
+        runner: suspend (executable: String, args: List<String>) -> CommandOutcome = { exe, args -> run(exe, args) },
+    ): Result<java.io.File> = runCatching {
+        val stat = runner(RemoteCommands.SSH, statArgs(s, remotePath))
+        if (!stat.ok) error(stat.error)
+        val parts = stat.stdout.trim().split(" ", limit = 2)
+        val size = parts.getOrNull(0)?.toLongOrNull() ?: error("unexpected stat output: ${stat.stdout.trim()}")
+        val type = parts.getOrNull(1).orEmpty()
+        if (type != "regular file") error("not a regular file ($type)")
+        if (size > MAX_DOWNLOAD_BYTES) error("file is ${size / (1024 * 1024)} MB, limit 64 MB")
+        val dir = java.io.File(cacheDir, "remote-view").also { it.mkdirs() }
+        val local = java.io.File(dir, remotePath.substringAfterLast('/').ifEmpty { "file" })
+        val scp = runner(RemoteCommands.SCP, downloadArgs(s, remotePath, local.path))
+        if (!scp.ok) error(scp.error)
+        local
+    }
+
     /** A file name comrade's shell and the TUI can take without quoting; extension from the mime when missing. */
     fun safeRemoteName(displayName: String?, mime: String?): String {
         val base = displayName.orEmpty().trim().replace(SAFE_CHAR, "_").trim('_', '.')

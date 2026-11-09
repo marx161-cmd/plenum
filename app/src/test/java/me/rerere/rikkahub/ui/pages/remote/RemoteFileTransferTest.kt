@@ -1,9 +1,13 @@
 package me.rerere.rikkahub.ui.pages.remote
 
 import me.rerere.rikkahub.data.datastore.RemoteTerminalSettings
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class RemoteFileTransferTest {
     private val s = RemoteTerminalSettings(host = "100.108.8.60", user = "comrade")
@@ -33,4 +37,60 @@ class RemoteFileTransferTest {
 
     @Test
     fun remoteDropPathJoinsWithOneSlash() = assertEquals("~/drop/shot.png", RemoteFileTransfer.remoteDropPath("~/drop/", "shot.png"))
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    @Test
+    fun statArgsAskSizeAndType() =
+        assertEquals(listOf("--", "stat", "-c", "%s %F", "/tmp/x.png"), RemoteFileTransfer.statArgs(s, "/tmp/x.png").takeLast(5))
+
+    @Test
+    fun downloadArgsCopyFromComrade() {
+        val a = RemoteFileTransfer.downloadArgs(s, "/tmp/x.png", "/cache/x.png")
+        assertEquals(listOf("comrade@100.108.8.60:/tmp/x.png", "/cache/x.png"), a.takeLast(2))
+        assertTrue(a.contains("BatchMode=yes"))
+    }
+
+    @Test
+    fun sizeAboveLimitIsRefusedBeforeDownload() = runTest {
+        var scpCalled = false
+        val runner: suspend (String, List<String>) -> CommandOutcome = { exe, _ ->
+            if (exe == RemoteCommands.SCP) scpCalled = true
+            CommandOutcome(0, "70000000 regular file\n", "")
+        }
+        val r = RemoteFileTransfer.download(s, "/tmp/big.bin", tmp.newFolder("cache"), runner)
+        assertTrue(r.isFailure)
+        assertTrue(r.exceptionOrNull()!!.message!!.contains("limit 64 MB"))
+        assertFalse(scpCalled)
+    }
+
+    @Test
+    fun notARegularFileIsRefused() = runTest {
+        val runner: suspend (String, List<String>) -> CommandOutcome = { _, _ -> CommandOutcome(0, "4096 directory\n", "") }
+        val r = RemoteFileTransfer.download(s, "/tmp", tmp.newFolder("cache"), runner)
+        assertTrue(r.exceptionOrNull()!!.message!!.contains("not a regular file"))
+    }
+
+    @Test
+    fun downloadFailureReturnsFailureWithStderr() = runTest {
+        val runner: suspend (String, List<String>) -> CommandOutcome = { exe, _ ->
+            if (exe == RemoteCommands.SCP) CommandOutcome(1, "", "scp: /tmp/x: No such file or directory\n")
+            else CommandOutcome(0, "12 regular file\n", "")
+        }
+        val r = RemoteFileTransfer.download(s, "/tmp/x", tmp.newFolder("cache"), runner)
+        assertTrue(r.exceptionOrNull()!!.message!!.contains("No such file"))
+    }
+
+    @Test
+    fun downloadReturnsTheLocalFileOnSuccess() = runTest {
+        val cache = tmp.newFolder("cache")
+        val runner: suspend (String, List<String>) -> CommandOutcome = { exe, args ->
+            if (exe == RemoteCommands.SCP) java.io.File(args.last()).writeText("img")
+            CommandOutcome(0, "3 regular file\n", "")
+        }
+        val f = RemoteFileTransfer.download(s, "/home/comrade/shots/a.png", cache, runner).getOrThrow()
+        assertEquals("a.png", f.name)
+        assertEquals("img", f.readText())
+    }
 }

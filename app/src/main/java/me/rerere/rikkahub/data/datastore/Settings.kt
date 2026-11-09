@@ -99,6 +99,8 @@ data class RemoteTerminalSettings(
     val user: String = "comrade",
     val dropDir: String = "~/drop",
     val lastSession: String? = null,
+    // a real Android text field under the terminal (autocorrect, suggestions); off = raw terminal input only
+    val composeBar: Boolean = true,
 )
 
 @Serializable

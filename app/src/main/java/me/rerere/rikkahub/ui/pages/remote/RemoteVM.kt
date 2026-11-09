@@ -116,6 +116,47 @@ class RemoteVM(
         }
     }
 
+    private val _viewing = MutableStateFlow<File?>(null)
+    val viewing: StateFlow<File?> = _viewing.asStateFlow()
+
+    fun clearViewing() { _viewing.value = null }
+
+    /** A path tapped in the terminal: fetch it from comrade (64 MB cap) and show it. */
+    fun fetch(context: Context, remotePath: String) {
+        viewModelScope.launch {
+            _messages.emit(context.getString(R.string.remote_fetching, remotePath.substringAfterLast('/')))
+            RemoteFileTransfer.download(settings.value, remotePath, context.cacheDir)
+                .onSuccess { _viewing.value = it }
+                .onFailure { _messages.emit(context.getString(R.string.remote_fetch_failed, it.message ?: "?")) }
+        }
+    }
+
+    /** Copy a fetched file into Download/Plenum through MediaStore (Android 10+). */
+    fun saveToDownloads(context: Context, file: File) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) error("needs Android 10+")
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+                        put(android.provider.MediaStore.MediaColumns.MIME_TYPE, FileUtils.guessMimeType(file, file.name))
+                        put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/Plenum")
+                    }
+                    val resolver = context.contentResolver
+                    val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("MediaStore refused")
+                    resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } } ?: error("cannot write")
+                    file.name
+                }
+            }
+            result.onSuccess { _messages.emit(context.getString(R.string.remote_saved_to_downloads, it)) }
+                .onFailure { _messages.emit(context.getString(R.string.remote_save_failed, it.message ?: "?")) }
+        }
+    }
+
+    fun setComposeBar(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.update { it.copy(remoteTerminal = it.remoteTerminal.copy(composeBar = enabled)) } }
+    }
+
     fun reconnect() = manager.reconnect()
 
     fun close() = manager.close()

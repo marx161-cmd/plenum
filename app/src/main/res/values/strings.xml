@@ -1249,6 +1249,14 @@
   <string name="remote_sent">Sent, path typed at the cursor</string>
   <string name="remote_send_failed">Send failed: %s</string>
   <string name="remote_send_needs_session">Connect to a session first</string>
+  <string name="remote_compose_hint">Type here, autocorrect on. ⏎ sends; hold ⏎ to insert without Enter</string>
+  <string name="remote_compose_toggle">Text box</string>
+  <string name="remote_fetching">Fetching %s…</string>
+  <string name="remote_fetch_failed">Could not fetch: %s</string>
+  <string name="remote_saved_to_downloads">Saved to Download/Plenum/%s</string>
+  <string name="remote_save_failed">Save failed: %s</string>
+  <string name="remote_save">Save</string>
+  <string name="remote_open_externally">Open with…</string>
   <string name="share_send_to_comrade">Send to comrade terminal</string>
   <string name="share_send_to_comrade_desc">scp into ~/drop on comrade and type the path into the attached session</string>
   <string name="extensions_page_workspace">Workspace</string>

@@ -44,10 +44,19 @@ import me.rerere.hugeicons.stroke.Settings03
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.terminal.AppTerminalSessionClient
+import me.rerere.rikkahub.ui.components.terminal.AppTerminalViewClient
 import me.rerere.rikkahub.ui.components.terminal.TerminalPane
 import me.rerere.rikkahub.ui.theme.ColorMode
 import me.rerere.rikkahub.ui.theme.RikkahubTheme
 import org.koin.androidx.compose.koinViewModel
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.width
@@ -57,6 +66,8 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.ui.graphics.Color
 import me.rerere.hugeicons.stroke.Menu01
+import me.rerere.hugeicons.stroke.Keyboard
+import androidx.compose.material3.LocalContentColor
 import me.rerere.rikkahub.ui.components.terminal.TerminalModifierState
 import me.rerere.rikkahub.ui.components.terminal.writeText
 import android.content.ClipData
@@ -120,6 +131,17 @@ fun RemotePage(vm: RemoteVM = koinViewModel()) {
     }
 
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val viewing by vm.viewing.collectAsStateWithLifecycle()
+    // taps on a printed path fetch the file from comrade (Task 5); everything else keeps the URL/keyboard behaviour
+    val pathTapClient = remember(state.session) {
+        object : AppTerminalViewClient(context) {
+            override fun onTerminalTap(line: String, indexInLine: Int): Boolean {
+                val path = findRemotePathAt(line, indexInLine) ?: return false
+                vm.fetch(context, path)
+                return true
+            }
+        }
+    }
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { vm.sendFile(context, it) }
     }
@@ -170,6 +192,13 @@ fun RemotePage(vm: RemoteVM = koinViewModel()) {
                             IconButton(onClick = { scope.launch { drawerState.open() } }) {
                                 Icon(HugeIcons.Menu01, stringResource(R.string.remote_shelf))
                             }
+                            IconButton(onClick = { vm.setComposeBar(!settings.composeBar) }) {
+                                Icon(
+                                    HugeIcons.Keyboard,
+                                    stringResource(R.string.remote_compose_toggle),
+                                    tint = if (settings.composeBar) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                                )
+                            }
                             IconButton(onClick = { showSessions = true; vm.refreshSessions() }) {
                                 Icon(HugeIcons.CloudServer, stringResource(R.string.remote_sessions))
                             }
@@ -196,15 +225,27 @@ fun RemotePage(vm: RemoteVM = koinViewModel()) {
                         .windowInsetsPadding(WindowInsets.imeAnimationTarget),
                 ) {
                     if (session != null && client != null) {
-                        TerminalPane(
-                            session = session,
-                            client = client,
-                            finished = state.finished,
-                            finishedText = state.exitDescription ?: stringResource(R.string.remote_exited),
-                            modifier = Modifier.fillMaxSize(),
-                            modifiers = modifiers,
-                            extraKeys = { _, _ -> },
-                        )
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            TerminalPane(
+                                session = session,
+                                client = client,
+                                finished = state.finished,
+                                finishedText = state.exitDescription ?: stringResource(R.string.remote_exited),
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                modifiers = modifiers,
+                                viewClient = pathTapClient,
+                                extraKeys = { _, _ -> },
+                            )
+                            if (settings.composeBar) {
+                                ComposeBar(
+                                    onSend = { text, enter ->
+                                        val bytes = bracketedPaste(text)
+                                        session.write(bytes, 0, bytes.size)
+                                        if (enter) session.writeText("\r")
+                                    },
+                                )
+                            }
+                        }
                         if (state.finished) {
                             Button(
                                 onClick = { vm.reconnect() },
@@ -230,6 +271,14 @@ fun RemotePage(vm: RemoteVM = koinViewModel()) {
                     vm.open(name)
                 },
                 onDismiss = { showSessions = false },
+            )
+        }
+        viewing?.let { file ->
+            RemoteFileViewer(
+                file = file,
+                onDismiss = { vm.clearViewing() },
+                onSave = { vm.saveToDownloads(context, file) },
+                onOpenExternally = { context.openRemoteFileExternally(file) },
             )
         }
         peekText?.let { text ->
@@ -346,5 +395,51 @@ private fun ConnectionSheet(
             OutlinedTextField(value = d, onValueChange = { d = it }, label = { Text(stringResource(R.string.remote_drop_dir)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Button(onClick = { onSave(h, u, d) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.common_save)) }
         }
+    }
+}
+
+/**
+ * A real Android text field (autocorrect, suggestions, voice typing) for composing what goes into the TUI.
+ * Send = one bracketed paste + Enter; long-press send = paste only. The terminal above still takes raw keys.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ComposeBar(onSend: (text: String, enter: Boolean) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    fun submit(enter: Boolean) {
+        if (text.isEmpty()) return
+        onSend(text, enter)
+        text = ""
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            modifier = Modifier.weight(1f),
+            placeholder = { Text(stringResource(R.string.remote_compose_hint)) },
+            maxLines = 6,
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences,
+                autoCorrectEnabled = true,
+                imeAction = ImeAction.Send,
+            ),
+            keyboardActions = KeyboardActions(onSend = { submit(enter = true) }),
+        )
+        Text(
+            text = "⏎",
+            modifier = Modifier
+                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp))
+                .combinedClickable(onClick = { submit(enter = true) }, onLongClick = { submit(enter = false) })
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            color = MaterialTheme.colorScheme.onPrimary,
+            style = MaterialTheme.typography.titleMedium,
+        )
     }
 }

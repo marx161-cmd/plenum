@@ -169,3 +169,4 @@ llama.cpp's `llama-server` on comrade (RX 9060 XT, ROCm). It does not touch npud
   `Types` (the per-model override type switch) deliberately does not include it.
 - **Task 4 (LoRA sliders) not implemented** in this session; the plan's Task 4 spec stands as written.
 - Plenum flavor hides the Local (proot) workspace type via `BuildConfig.TERMUX_WORKSPACE_ONLY`.
+- 2026-11-09 ~02:50 user acceptance on the phone: Termux workspace write/read/shell all working ("everything looks good"); NPU not yet tried (npud off).

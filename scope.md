@@ -190,3 +190,26 @@ tappable paths → in-app viewer with save-to-phone). Decided today with the use
 - Reuse: `:terminal` module (`LocalPtyTransport` running `$PREFIX/bin/ssh`), the workspace
   terminal page's TerminalView wiring and extra-keys bar (extract a shared composable),
   `ImagePreviewDialog`/`ZoomableAsyncImage`, `MaterialMarkdown`, `HighlightCodeBlock`.
+
+## 2026-11-09 — Step 3 done: Remote tab shipped (commits 84d11dae..feefaa9a)
+
+- Installed on the Pixel (arm64 APK sha256 904bfb89…, vc194). User-verified: tmux attach to `claude`,
+  typing, keyboard room, compose bar ("we got a working text box"). FILE, share, tappable paths and
+  the drawer section are built and reviewed but not yet exercised on the phone.
+- Decisions made during the step (all user-driven or review-driven):
+  - Buttons live in a **left-edge shelf** (ModalNavigationDrawer), not a row above the keyboard.
+  - **Compose bar** (real text field, autocorrect) under the terminal; ⏎ = bracketed paste + Enter,
+    hold = paste only; Enter withheld when an approval prompt is on screen; off switch in the top bar.
+  - Drawer: comrade's tmux sessions are **their own section under the chats** (ConversationList
+    footer); the Remote circle in the action row was removed; action icons tinted onPrimaryContainer.
+  - All remote commands are sent to comrade as ONE pre-quoted string (`shQuote`, `~/` kept
+    expandable): ssh joins argv and bash re-splits it — the plan's unquoted `-F #S` / `%s %F` could
+    not work. Path detector rejects shell metacharacters.
+  - COPY / COPY×5 / peek read `tmux capture-pane -p -J -S -3000` (alternate screen has no local
+    scrollback), local screen as fallback. 64 MB cap on fetched files; `stat -L`.
+  - Share sheet: `*/*` SEND filter; EXTRA_STREAM read as the Parcelable Uri (upstream read a String).
+- Deferred (ledger `.superpowers/sdd/2026-11-09-plenum-step3-remote-tab/progress.md`): drop-name
+  collisions, "Sent" toast after disconnect, trailing-blank tap, wrapped paths, describeExit text,
+  picker spinner, watchExit tests.
+- **Later add-on (user):** Media Creation → comrade ComfyUI (OpenAI-compatible image shim or provider).
+- Step 2 Task 4 (LoRA sliders) is still open.

@@ -170,3 +170,23 @@ llama.cpp's `llama-server` on comrade (RX 9060 XT, ROCm). It does not touch npud
 - **Task 4 (LoRA sliders) not implemented** in this session; the plan's Task 4 spec stands as written.
 - Plenum flavor hides the Local (proot) workspace type via `BuildConfig.TERMUX_WORKSPACE_ONLY`.
 - 2026-11-09 ~02:50 user acceptance on the phone: Termux workspace write/read/shell all working ("everything looks good"); NPU not yet tried (npud off).
+
+## 2026-11-09 — Remote tab: open points decided, spec frozen for planning
+
+Design as recorded on 2026-11-08 (terminal is the truth; attach to comrade's tmux over Termux's own
+ssh; session picker; copy-last / copy-5 / paste / send-file row; long-press copy = markdown peek;
+tappable paths → in-app viewer with save-to-phone). Decided today with the user:
+- **Placement:** an entry in the chat drawer (next to Assistants/Settings) plus an item on the
+  Extensions page. No bottom tab bar.
+- **Connection:** `ssh -l comrade 100.108.8.60` over Tailscale SSH (no keys; the default login
+  name `system` is rejected by Tailscale SSH — verified from the phone's Termux). Host and login
+  editable in Settings. Sessions are read live with `tmux ls` on comrade's default socket;
+  `tmux-server.service` (2026-11-09) owns that server, so attaching/detaching never kills it.
+- **Drop folder** for files sent from the phone: `~/drop/` on comrade; the path is typed at the
+  terminal cursor after the upload.
+- **Order of delivery:** (1) terminal + ssh/tmux attach + session picker, (2) copy/paste row,
+  (3) send file/photo, (4) tappable paths + viewer + save-to-phone, (5) markdown peek sheet.
+  Each builds and installs; user confirms on the phone in one batch per milestone.
+- Reuse: `:terminal` module (`LocalPtyTransport` running `$PREFIX/bin/ssh`), the workspace
+  terminal page's TerminalView wiring and extra-keys bar (extract a shared composable),
+  `ImagePreviewDialog`/`ZoomableAsyncImage`, `MaterialMarkdown`, `HighlightCodeBlock`.

@@ -83,12 +83,23 @@ data class Settings(
     val webServerLocalhostOnly: Boolean = false,
     val backupReminderConfig: BackupReminderConfig = BackupReminderConfig(),
     val sponsorAlertDismissedAt: Int = 0,
+    // Plenum: Remote screen (comrade tmux sessions over Termux's ssh)
+    val remoteTerminal: RemoteTerminalSettings = RemoteTerminalSettings(),
 ) {
     companion object {
         // 构造一个用于初始化的settings, 但它不能用于保存，防止使用初始值存储
         fun dummy() = Settings(init = true)
     }
 }
+
+/** Plenum Remote screen: where `ssh` goes and where sent files land. Login name must be passed explicitly (Tailscale SSH rejects Termux's `system`). */
+@Serializable
+data class RemoteTerminalSettings(
+    val host: String = "100.108.8.60",
+    val user: String = "comrade",
+    val dropDir: String = "~/drop",
+    val lastSession: String? = null,
+)
 
 @Serializable
 data class NetworkSetting(

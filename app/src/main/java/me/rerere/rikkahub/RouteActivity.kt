@@ -103,6 +103,7 @@ import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceDetailPage
 import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceFileEditorPage
 import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceSshEditorPage
 import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceTerminalPage
+import me.rerere.rikkahub.ui.pages.remote.RemotePage
 import me.rerere.workspace.WorkspaceStorageArea
 import me.rerere.rikkahub.ui.pages.favorite.FavoritePage
 import me.rerere.rikkahub.ui.pages.history.HistoryPage
@@ -573,6 +574,10 @@ class RouteActivity : ComponentActivity() {
                                 WorkspaceTerminalPage(key.id)
                             }
 
+                            entry<Screen.Remote> {
+                                RemotePage()
+                            }
+
                             entry<Screen.WorkspaceSshEditor> { key ->
                                 WorkspaceSshEditorPage(key.id)
                             }
@@ -803,6 +808,10 @@ sealed interface Screen : NavKey {
 
     @Serializable
     data object Workspaces : Screen
+
+    /** Plenum: comrade tmux sessions in an embedded terminal over Termux's ssh */
+    @Serializable
+    data object Remote : Screen
 
     @Serializable
     data class WorkspaceDetail(val id: String) : Screen

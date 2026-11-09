@@ -13,6 +13,9 @@ import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.service.MediaCreationService
 import me.rerere.rikkahub.ui.floating.ChatFloatingWindows
 import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceTerminalSessionManager
+import org.koin.android.ext.koin.androidContext
+import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.ui.pages.remote.RemoteSessionManager
 import me.rerere.rikkahub.utils.EmojiData
 import me.rerere.rikkahub.utils.EmojiUtils
 import me.rerere.rikkahub.utils.JsonInstant
@@ -58,6 +61,14 @@ val appModule = module {
 
     single {
         WorkspaceTerminalSessionManager(get(), get(), get(), get())
+    }
+
+    single {
+        val store: SettingsStore = get()
+        RemoteSessionManager(
+            settings = { store.settingsFlow.value.remoteTerminal },
+            appContext = androidContext(),
+        )
     }
 
     // 生成通知与业务解耦：ChatService 只发事件，通知由这里消费；

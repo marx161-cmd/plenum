@@ -58,6 +58,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ChartColumn
+import me.rerere.hugeicons.stroke.ComputerTerminal01
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Folder01
 import me.rerere.hugeicons.stroke.FolderAdd
@@ -437,6 +438,15 @@ fun ChatDrawerContent(
                     },
                 )
 
+                DrawerAction(
+                    icon = {
+                        Icon(HugeIcons.ComputerTerminal01, stringResource(R.string.remote_title))
+                    },
+                    label = { Text(stringResource(R.string.remote_title)) },
+                    onClick = {
+                        navController.navigate(Screen.Remote)
+                    },
+                )
                 DrawerAction(
                     icon = {
                         Icon(HugeIcons.ChartColumn, "统计数据")

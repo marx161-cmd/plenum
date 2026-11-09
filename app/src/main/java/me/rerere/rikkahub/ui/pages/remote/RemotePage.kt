@@ -48,6 +48,8 @@ import me.rerere.rikkahub.ui.components.terminal.TerminalPane
 import me.rerere.rikkahub.ui.theme.ColorMode
 import me.rerere.rikkahub.ui.theme.RikkahubTheme
 import org.koin.androidx.compose.koinViewModel
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalDrawerSheet
@@ -118,6 +120,16 @@ fun RemotePage(vm: RemoteVM = koinViewModel()) {
     }
 
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { vm.sendFile(context, it) }
+    }
+    LaunchedEffect(Unit) {
+        vm.messages.collect { toaster.show(it, type = ToastType.Info) }
+    }
+    val pendingUpload by vm.pendingUpload.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingUpload, state.session, state.finished) {
+        if (pendingUpload != null && state.session != null && !state.finished) vm.consumePendingUpload(context)
+    }
     val modifiers = remember(state.session) { TerminalModifierState() }
 
     RikkahubTheme(colorMode = ColorMode.DARK) {
@@ -135,7 +147,10 @@ fun RemotePage(vm: RemoteVM = koinViewModel()) {
                             onCopyLast = { copyOutputs(session, 1) },
                             onCopyLast5 = { copyOutputs(session, 5) },
                             onPaste = { pasteClipboard(session) },
-                            onSendFile = { /* Task 4 */ },
+                            onSendFile = {
+                                scope.launch { drawerState.close() }
+                                pickFile.launch(arrayOf("*/*"))
+                            },
                             onPeek = {
                                 val text = lastOutputs(session.transcript(), 1)
                                 if (text.isBlank()) toaster.show(context.getString(R.string.remote_nothing_to_copy), type = ToastType.Info)

@@ -33,6 +33,9 @@ import me.rerere.rikkahub.utils.base64Encode
 import me.rerere.rikkahub.utils.navigateToChatPage
 import me.rerere.rikkahub.utils.plus
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
+import me.rerere.rikkahub.Screen
+import me.rerere.rikkahub.ui.pages.remote.RemoteSessionManager
 import org.koin.core.parameter.parametersOf
 
 @Composable
@@ -41,6 +44,7 @@ fun ShareHandlerPage(text: String, image: String?) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val navController = LocalNavController.current
+    val remoteSessions = koinInject<RemoteSessionManager>()
     Scaffold(
         topBar = {
             TopAppBar(
@@ -80,6 +84,23 @@ fun ShareHandlerPage(text: String, image: String?) {
                 }
             }
 
+            if (image != null) {
+                item {
+                    Surface(
+                        onClick = {
+                            remoteSessions.pendingUpload.value = image.toUri()
+                            navController.navigate(Screen.Remote)
+                        },
+                        tonalElevation = 4.dp,
+                        shape = MaterialTheme.shapes.medium,
+                    ) {
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.share_send_to_comrade)) },
+                            supportingContent = { Text(stringResource(R.string.share_send_to_comrade_desc)) },
+                        )
+                    }
+                }
+            }
             items(settings.assistants) { assistant ->
                 Surface(
                     onClick = {

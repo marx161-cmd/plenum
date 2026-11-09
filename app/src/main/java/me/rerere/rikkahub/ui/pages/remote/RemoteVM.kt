@@ -1,6 +1,17 @@
 package me.rerere.rikkahub.ui.pages.remote
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.withContext
+import me.rerere.rikkahub.R
+import me.rerere.rikkahub.data.files.FileUtils
+import me.rerere.rikkahub.ui.components.terminal.writeText
+import java.io.File
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -42,6 +53,66 @@ class RemoteVM(
         manager.open(trimmed)
         viewModelScope.launch {
             settingsStore.update { it.copy(remoteTerminal = it.remoteTerminal.copy(lastSession = trimmed)) }
+        }
+    }
+
+    /** One-line user messages (toasts) from background work. */
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    val pendingUpload: StateFlow<Uri?> = manager.pendingUpload
+
+    fun consumePendingUpload(context: Context) {
+        val uri = manager.pendingUpload.value ?: return
+        manager.pendingUpload.value = null
+        sendFile(context, uri)
+    }
+
+    /**
+     * Copy the picked/shared file to a temp file, scp it into comrade's drop folder and type its path at the
+     * terminal cursor. Errors become one toast line; nothing is retried.
+     */
+    fun sendFile(context: Context, uri: Uri) {
+        val session = manager.state.value.session
+        if (session == null || manager.state.value.finished) {
+            _messages.tryEmit(context.getString(R.string.remote_send_needs_session))
+            return
+        }
+        viewModelScope.launch {
+            val s = settings.value
+            val name = RemoteFileTransfer.safeRemoteName(
+                FileUtils.getFileNameFromUri(context, uri),
+                FileUtils.getFileMimeType(context, uri),
+            )
+            _messages.emit(context.getString(R.string.remote_sending, name))
+            val tmpDir = File(context.cacheDir, "remote-upload").also { it.mkdirs() }
+            val tmp = File(tmpDir, name)
+            try {
+                val copied = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                            ?: error("cannot open $uri")
+                    }
+                }
+                if (copied.isFailure) {
+                    _messages.emit(context.getString(R.string.remote_send_failed, copied.exceptionOrNull()?.message ?: "?"))
+                    return@launch
+                }
+                val mkdir = RemoteFileTransfer.run(RemoteCommands.SSH, RemoteFileTransfer.mkdirArgs(s, s.dropDir), 30_000)
+                if (!mkdir.ok) {
+                    _messages.emit(context.getString(R.string.remote_send_failed, mkdir.error))
+                    return@launch
+                }
+                val scp = RemoteFileTransfer.run(RemoteCommands.SCP, RemoteFileTransfer.uploadArgs(s, tmp.path, name, s.dropDir))
+                if (!scp.ok) {
+                    _messages.emit(context.getString(R.string.remote_send_failed, scp.error))
+                    return@launch
+                }
+                session.writeText(RemoteFileTransfer.remoteDropPath(s.dropDir, name))
+                _messages.emit(context.getString(R.string.remote_sent))
+            } finally {
+                tmp.delete()
+            }
         }
     }
 

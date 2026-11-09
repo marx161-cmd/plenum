@@ -46,6 +46,9 @@ class RemoteSessionManager(
     private val _state = MutableStateFlow(RemoteState())
     val state: StateFlow<RemoteState> = _state.asStateFlow()
 
+    /** A content Uri the share sheet handed over; the Remote screen uploads it once a session is attached. */
+    val pendingUpload = MutableStateFlow<android.net.Uri?>(null)
+
     /** Attach to [sessionName]; a live session with the same name is kept, any other one is replaced. */
     fun open(sessionName: String) {
         val current = _state.value

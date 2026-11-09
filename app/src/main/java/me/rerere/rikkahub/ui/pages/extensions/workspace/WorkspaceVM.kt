@@ -28,6 +28,12 @@ class WorkspaceVM(
         }
     }
 
+    fun createTermux(name: String) {
+        viewModelScope.launch {
+            runCatching { repository.createTermux(name) }
+        }
+    }
+
     fun rename(workspace: WorkspaceEntity, name: String) {
         viewModelScope.launch {
             runCatching { repository.rename(workspace.id, name) }

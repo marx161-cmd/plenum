@@ -35,8 +35,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.rikkahub.BuildConfig
 import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.CloudServer
+import me.rerere.hugeicons.stroke.ComputerTerminal01
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.FolderCode
 import me.rerere.hugeicons.stroke.PencilEdit01
@@ -63,6 +65,7 @@ fun WorkspacePage(vm: WorkspaceVM = koinViewModel()) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var showTypeSheet by rememberSaveable { mutableStateOf(false) }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var addTermux by rememberSaveable { mutableStateOf(true) }
     var editTarget by remember { mutableStateOf<WorkspaceEntity?>(null) }
     var deleteTarget by remember { mutableStateOf<WorkspaceEntity?>(null) }
 
@@ -120,12 +123,26 @@ fun WorkspacePage(vm: WorkspaceVM = koinViewModel()) {
                 item(
                     onClick = {
                         showTypeSheet = false
+                        addTermux = true
                         showAddDialog = true
                     },
-                    leadingContent = { CardGroupIcon(HugeIcons.FolderCode) },
-                    supportingContent = { Text(stringResource(R.string.workspace_page_type_local_desc)) },
-                    headlineContent = { Text(stringResource(R.string.workspace_page_type_local)) },
+                    leadingContent = { CardGroupIcon(HugeIcons.ComputerTerminal01) },
+                    supportingContent = { Text(stringResource(R.string.workspace_page_type_termux_desc)) },
+                    headlineContent = { Text(stringResource(R.string.workspace_page_type_termux)) },
                 )
+                // Plenum replaces the Alpine proot sandbox with the Termux workspace; keep the item for other flavors
+                if (!BuildConfig.TERMUX_WORKSPACE_ONLY) {
+                    item(
+                        onClick = {
+                            showTypeSheet = false
+                            addTermux = false
+                            showAddDialog = true
+                        },
+                        leadingContent = { CardGroupIcon(HugeIcons.FolderCode) },
+                        supportingContent = { Text(stringResource(R.string.workspace_page_type_local_desc)) },
+                        headlineContent = { Text(stringResource(R.string.workspace_page_type_local)) },
+                    )
+                }
                 item(
                     onClick = {
                         showTypeSheet = false
@@ -146,7 +163,7 @@ fun WorkspacePage(vm: WorkspaceVM = koinViewModel()) {
             existingNames = workspaces.map { it.name.trim() }.toSet(),
             onDismiss = { showAddDialog = false },
             onConfirm = { name ->
-                vm.create(name)
+                if (addTermux) vm.createTermux(name) else vm.create(name)
                 showAddDialog = false
             },
         )
@@ -199,7 +216,13 @@ private fun WorkspaceItem(
                 .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CardGroupIcon(if (workspace.isSsh()) HugeIcons.CloudServer else HugeIcons.FolderCode)
+            CardGroupIcon(
+                when {
+                    workspace.isSsh() -> HugeIcons.CloudServer
+                    workspace.isTermux() -> HugeIcons.ComputerTerminal01
+                    else -> HugeIcons.FolderCode
+                }
+            )
             Column(
                 modifier = Modifier
                     .weight(1f)

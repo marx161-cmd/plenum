@@ -12,6 +12,8 @@ import me.rerere.workspace.WorkspaceManager
 import me.rerere.workspace.WorkspaceShellStatus
 import me.rerere.workspace.WorkspaceType
 import me.rerere.workspace.ssh.SshWorkspaceBackend
+import me.rerere.workspace.termux.TermuxEnvironment
+import me.rerere.workspace.termux.TermuxWorkspaceBackend
 
 @Entity(
     tableName = "workspaces",
@@ -48,6 +50,9 @@ data class WorkspaceEntity(
 ) {
     fun isSsh(): Boolean = type == WorkspaceType.SSH.name
 
+    /** Runs in the phone's Termux environment (Plenum shares Termux's UID); files under `~/plenum/<root>` */
+    fun isTermux(): Boolean = type == WorkspaceType.TERMUX.name
+
     fun capabilities(): WorkspaceCapabilities =
         runCatching { WorkspaceType.valueOf(type) }.getOrDefault(WorkspaceType.LOCAL).capabilities
 
@@ -57,10 +62,10 @@ data class WorkspaceEntity(
 
     /** 工作区文件目录在执行环境内的绝对路径, 不需要连接即可得到, 供界面展示 */
     fun workspaceDir(): String =
-        if (isSsh()) {
-            sshSettings()?.let { SshWorkspaceBackend.layoutOf(it.remoteDir).workspaceDir } ?: "/"
-        } else {
-            WorkspaceManager.ROOTFS_WORKSPACE_DIR
+        when {
+            isSsh() -> sshSettings()?.let { SshWorkspaceBackend.layoutOf(it.remoteDir).workspaceDir } ?: "/"
+            isTermux() -> TermuxWorkspaceBackend.layoutOf(TermuxEnvironment(), root).workspaceDir
+            else -> WorkspaceManager.ROOTFS_WORKSPACE_DIR
         }
 
     fun supportsTerminal(): Boolean =

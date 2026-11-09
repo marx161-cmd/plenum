@@ -13,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.db.dao.WorkspaceDAO
 import me.rerere.rikkahub.data.db.entity.WorkspaceEntity
+import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.workspace.WorkspaceManager
 import org.koin.core.context.GlobalContext
 import java.io.File
@@ -37,6 +38,14 @@ class WorkspaceDocumentsProvider : DocumentsProvider() {
     private fun manager(): WorkspaceManager = GlobalContext.get().get()
 
     private fun dao(): WorkspaceDAO = GlobalContext.get().get()
+
+    private fun repository(): WorkspaceRepository = GlobalContext.get().get()
+
+    /** Files directory of the workspace with this root (Termux roots live in Termux's home, not under the manager) */
+    private fun filesDirOf(root: String): File {
+        val workspace = allWorkspaces().firstOrNull { it.root == root }
+        return if (workspace != null) repository().localFilesDir(workspace) else manager().filesDir(root)
+    }
 
     // 文件不在本机的工作区 (如远程) 暂不通过系统文件选择器暴露
     private fun allWorkspaces(): List<WorkspaceEntity> =
@@ -95,7 +104,7 @@ class WorkspaceDocumentsProvider : DocumentsProvider() {
         if (parent.isRoot) {
             // 顶层：列出所有 workspace
             for (ws in allWorkspaces()) {
-                val dir = manager().filesDir(ws.root).also { it.mkdirs() }
+                val dir = repository().localFilesDir(ws).also { it.mkdirs() }
                 addFileRow(cursor, ws.root, dir)
             }
         } else {
@@ -129,7 +138,8 @@ class WorkspaceDocumentsProvider : DocumentsProvider() {
     ): String {
         val parent = parseDocId(parentDocumentId)
         require(!parent.isRoot) { "Cannot create document at root" }
-        manager().ensureWorkspace(parent.root)
+        val parentWorkspace = allWorkspaces().firstOrNull { it.root == parent.root }
+        if (parentWorkspace?.isTermux() == true) filesDirOf(parent.root).mkdirs() else manager().ensureWorkspace(parent.root)
         val parentDir = resolveFile(parent.root, parent.relPath)
         require(parentDir.isDirectory) { "Parent is not a directory" }
         val target = uniqueChild(parentDir, displayName)
@@ -274,13 +284,13 @@ class WorkspaceDocumentsProvider : DocumentsProvider() {
 
     /** 将 workspace files 目录下的文件解析为相对路径（root 自身返回空串） */
     private fun relPathOf(root: String, file: File): String {
-        val base = manager().filesDir(root).canonicalFile
+        val base = filesDirOf(root).canonicalFile
         return file.canonicalFile.relativeTo(base).path.replace(File.separatorChar, '/')
     }
 
     /** 解析 documentId 指向的实际文件，并校验路径不逃逸 workspace files 目录 */
     private fun resolveFile(root: String, relPath: String): File {
-        val base = manager().filesDir(root).canonicalFile
+        val base = filesDirOf(root).canonicalFile
         base.mkdirs()
         val normalized = relPath.trim().trimStart('/')
         require(!normalized.contains('\u0000')) { "Path contains invalid character" }

@@ -1672,6 +1672,8 @@
   <string name="setting_provider_page_device_code_hint">Confirm this code in the browser</string>
   <string name="setting_provider_page_device_code_reopen">Tap to open the page again</string>
   <string name="setting_provider_page_type_subscription">%s Subscription</string>
+  <string name="workspace_page_type_termux">Termux workspace</string>
+  <string name="workspace_page_type_termux_desc">Runs in this phone\'s Termux (shared UID). Files under ~/plenum</string>
   <string name="workspace_page_type_local">Local workspace</string>
   <string name="workspace_page_type_local_desc">Runs in a Linux sandbox on this device and needs a Rootfs</string>
   <string name="workspace_page_type_ssh">SSH remote workspace</string>

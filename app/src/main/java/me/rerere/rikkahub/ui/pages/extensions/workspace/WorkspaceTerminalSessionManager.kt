@@ -21,6 +21,7 @@ import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.data.db.entity.WorkspaceEntity
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.workspace.WorkspaceManager
+import me.rerere.workspace.termux.TermuxWorkspaceBackend
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -201,16 +202,18 @@ class WorkspaceTerminalSessionManager internal constructor(
         }
     }
 
-    private fun terminalTransport(workspace: WorkspaceEntity): TerminalTransport =
-        if (workspace.isSsh()) {
+    private fun terminalTransport(workspace: WorkspaceEntity): TerminalTransport = when {
+        workspace.isSsh() -> {
             val settings = workspace.sshSettings() ?: error("SSH workspace config is missing: ${workspace.id}")
             SshTerminalTransport(address = "${settings.username}@${settings.host}:${settings.port}") { columns, rows ->
                 workspaceRepository.openSshShell(workspace, columns, rows)
             }
-        } else {
-            workspaceManager.terminalLaunch(workspace.root, workspace.shellCompatibilityMode)?.toTransport()
-                ?: error("Interactive terminal is not supported")
         }
+        // Termux bash login shell in the workspace directory; no rootfs, so no preparation step
+        workspace.isTermux() -> TermuxWorkspaceBackend(workspace.root).terminalLaunch().toTransport()
+        else -> workspaceManager.terminalLaunch(workspace.root, workspace.shellCompatibilityMode)?.toTransport()
+            ?: error("Interactive terminal is not supported")
+    }
 
     private fun updateTitle(root: String, tabId: Long, title: String?) {
         val normalizedTitle = title?.trim()?.takeIf { it.isNotEmpty() }

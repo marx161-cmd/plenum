@@ -110,10 +110,12 @@ android {
         create("github") {
             dimension = "distribution"
             buildConfigField("boolean", "IS_PLAY_STORE", "false")
+            buildConfigField("boolean", "TERMUX_WORKSPACE_ONLY", "false")
         }
         create("play") {
             dimension = "distribution"
             buildConfigField("boolean", "IS_PLAY_STORE", "true")
+            buildConfigField("boolean", "TERMUX_WORKSPACE_ONLY", "false")
         }
         // Plenum: our fork for the Pixel. Installed as a system-app update built on comrade,
         // so it must not self-update -> reuse the IS_PLAY_STORE switch (see scope.md).
@@ -123,6 +125,9 @@ android {
             applicationId = "com.termux.plenum"
             versionNameSuffix = "-plenum"
             buildConfigField("boolean", "IS_PLAY_STORE", "true")
+            // Plenum shares Termux's UID: the Termux workspace replaces the Alpine proot one,
+            // so the "Local workspace" (rootfs download) entry is hidden. Not IS_PLAY_STORE: that means "no self-update".
+            buildConfigField("boolean", "TERMUX_WORKSPACE_ONLY", "true")
         }
     }
     compileOptions {

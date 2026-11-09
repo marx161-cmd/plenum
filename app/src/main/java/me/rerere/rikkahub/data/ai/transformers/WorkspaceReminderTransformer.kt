@@ -39,7 +39,10 @@ class WorkspaceReminderTransformer(
         if (workspace.shellStatus != WorkspaceShellStatus.READY.name) return messages
         val layout = workspaceRepository.layout(workspaceId) ?: return messages
 
-        val prompt = if (workspace.isSsh()) {
+        val prompt = if (workspace.isTermux()) {
+            // Termux: real device, no proot mounts (/workspace, /skills, /upload do not exist), no AGENTS.md discovery
+            buildTermuxWorkspacePrompt(workspace, layout, workspaceRepository.shell(workspaceId), ctx.workspaceCwd)
+        } else if (workspace.isSsh()) {
             val environment = remoteEnvironments.get(workspaceId, workspace.sshConfig) {
                 // shell 探测需要连接, 失败时不再读发行版, 以免再等一次超时
                 RemoteEnvironment(shell = workspaceRepository.shell(workspaceId), distro = readDistroName(workspaceId))
@@ -271,6 +274,46 @@ private fun buildSshWorkspacePrompt(
     appendLine("  - `workspace_shell`: run shell commands on the remote machine (defaults to the workspace directory).")
     appendLine(
         "- There are no file write or edit tools in this workspace. Create and modify files with `workspace_shell`, for example a quoted heredoc (`cat > file <<'EOF'`) for new content, or `sed`, `patch` or a short script for targeted edits. Prefer targeted edits over rewriting whole files."
+    )
+    if (!cwd.isNullOrBlank()) {
+        appendLine(
+            "- Current working directory: `$cwd`. Use this as the default context for file operations and shell commands."
+        )
+    }
+    append("</workspace>")
+}
+
+private fun buildTermuxWorkspacePrompt(
+    workspace: WorkspaceEntity,
+    layout: WorkspaceLayout,
+    shell: String,
+    cwd: String?,
+): String = buildString {
+    appendLine("<workspace>")
+    appendLine(
+        "You have access to a persistent workspace named \"${workspace.name}\" that runs directly inside this phone's Termux environment (Android, aarch64). There is no sandbox or rootfs: commands run as the Termux user with its real permissions."
+    )
+    appendLine(
+        "- The workspace directory is `${layout.workspaceDir}`. Use it as your working directory; files written there persist across turns of this conversation."
+    )
+    appendLine(
+        "- All paths passed to workspace tools must be absolute (for example `${layout.workspaceDir}/notes.md`). Termux's home is `${layout.writableRoots.getOrNull(1) ?: "/data/data/com.termux/files/home"}` and its prefix is `${'$'}PREFIX`."
+    )
+    appendLine(
+        "- Install missing tools with `pkg install <name>` (Termux's package manager). Avoid destructive or system-wide changes unless the user asks for them."
+    )
+    appendShellLine(shell)
+    appendLine("- Available tools:")
+    appendLine("  - `workspace_read_file`: read file contents.")
+    appendLine(
+        "  - `workspace_write_file` / `workspace_edit_file`: create files, or make precise edits to existing files."
+    )
+    appendLine("  - `workspace_shell`: run shell commands (defaults to the workspace directory).")
+    appendLine(
+        "  - `workspace_shell_output` / `workspace_shell_kill`: read the output of, or stop, a command started with `run_in_background`."
+    )
+    appendLine(
+        "- Start long-running commands such as servers or long builds with `run_in_background` instead of appending `&`."
     )
     if (!cwd.isNullOrBlank()) {
         appendLine(

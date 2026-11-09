@@ -1187,12 +1187,11 @@ private fun rememberDelayedVisibility(loading: Boolean, delayMillis: Long = 300)
 
 /** 列表里展示的状态: 远程工作区显示连接地址, 本地工作区显示 shell 状态 */
 @Composable
-internal fun WorkspaceEntity.statusLabel(): String =
-    if (isSsh()) {
-        sshSettings()?.let { "SSH · ${it.username}@${it.host}" } ?: "SSH"
-    } else {
-        shellStatus.toShellStatusLabel()
-    }
+internal fun WorkspaceEntity.statusLabel(): String = when {
+    isSsh() -> sshSettings()?.let { "SSH · ${it.username}@${it.host}" } ?: "SSH"
+    isTermux() -> "Termux · ~/plenum/${root.take(8)}"
+    else -> shellStatus.toShellStatusLabel()
+}
 
 @Composable
 internal fun String.toShellStatusLabel(): String = when (this) {

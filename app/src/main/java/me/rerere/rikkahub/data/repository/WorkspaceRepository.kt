@@ -33,6 +33,8 @@ import me.rerere.workspace.ssh.SshConnectionPool
 import me.rerere.workspace.ssh.SshProbeResult
 import me.rerere.workspace.ssh.SshShell
 import me.rerere.workspace.ssh.SshWorkspaceBackend
+import me.rerere.workspace.termux.TermuxEnvironment
+import me.rerere.workspace.termux.TermuxWorkspaceBackend
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -54,7 +56,7 @@ class WorkspaceRepository(
         for (workspace in workspaces) {
             // 文件不在本机的工作区 (如远程) 没有本地目录和 Rootfs
             if (!workspace.capabilities().localFiles) continue
-            val dir = manager.workspaceDir(workspace.root)
+            val dir = localFilesDir(workspace)
             if (!dir.exists()) {
                 // 目录缺失时不删除记录(例如恢复备份后工作区文件未随数据库一起恢复),
                 // 仅标记为 BROKEN 以保留记录与助手绑定, 避免误删用户工作区
@@ -65,7 +67,9 @@ class WorkspaceRepository(
                 continue
             }
             val statusName = workspace.shellStatus
-            if ((statusName == WorkspaceShellStatus.READY.name || statusName == WorkspaceShellStatus.INSTALLING.name) &&
+            // Termux workspaces have no rootfs by design; only proot workspaces can lose theirs
+            if (workspace.capabilities().rootfs &&
+                (statusName == WorkspaceShellStatus.READY.name || statusName == WorkspaceShellStatus.INSTALLING.name) &&
                 !manager.hasRootfs(workspace.root)
             ) {
                 Log.w(TAG, "Rootfs missing, resetting shell status: id=${workspace.id}")
@@ -95,6 +99,32 @@ class WorkspaceRepository(
         dao.upsert(workspace)
         return workspace
     }
+
+    /** New Termux workspace: shell is ready at once (Termux's bash, no rootfs); files live in `$TERMUX_HOME/plenum/<id>` */
+    suspend fun createTermux(name: String): WorkspaceEntity {
+        val id = Uuid.random().toString()
+        val now = System.currentTimeMillis()
+        val finalName = name.trim().ifBlank { "Workspace" }
+        require(!isNameTaken(finalName, excludeId = null)) {
+            "Workspace name already exists: $finalName"
+        }
+        val workspace = WorkspaceEntity(
+            id = id,
+            name = finalName,
+            root = id,
+            shellStatus = WorkspaceShellStatus.READY.name,
+            createdAt = now,
+            updatedAt = now,
+            lastAccessAt = null,
+            type = WorkspaceType.TERMUX.name,
+        )
+        withContext(Dispatchers.IO) { localFilesDir(workspace).mkdirs() }
+        dao.upsert(workspace)
+        return workspace
+    }
+
+    /** Where a workspace's files live on this device; `error()` for workspaces whose files are not local (SSH) */
+    fun localFilesDir(workspace: WorkspaceEntity): File = localFilesDirOf(workspace, manager, TermuxEnvironment())
 
     /** 用一条临时连接测试 SSH 配置; [id] 不为空时, 表单里留空的凭据沿用该工作区已保存的值 */
     suspend fun probeSsh(id: String?, draft: SshWorkspaceDraft): SshProbeResult {
@@ -208,10 +238,10 @@ class WorkspaceRepository(
     /** 工作区在执行环境内的目录约定, 工作区不存在时返回 null */
     suspend fun layout(id: String): WorkspaceLayout? = dao.getById(id)?.let { workspace ->
         // 只需要目录约定, 不解密凭据也不建立连接
-        if (workspace.isSsh()) {
-            workspace.sshSettings()?.let { SshWorkspaceBackend.layoutOf(it.remoteDir) }
-        } else {
-            manager.layout
+        when {
+            workspace.isSsh() -> workspace.sshSettings()?.let { SshWorkspaceBackend.layoutOf(it.remoteDir) }
+            workspace.isTermux() -> TermuxWorkspaceBackend.layoutOf(TermuxEnvironment(), workspace.root)
+            else -> manager.layout
         }
     }
 
@@ -387,13 +417,14 @@ class WorkspaceRepository(
         return backend.openShell(columns, rows)
     }
 
-    private fun backendOf(workspace: WorkspaceEntity): WorkspaceBackend =
-        if (workspace.isSsh()) {
+    private fun backendOf(workspace: WorkspaceEntity): WorkspaceBackend = when {
+        workspace.isSsh() -> {
             val settings = workspace.sshSettings() ?: error("SSH workspace config is missing: ${workspace.id}")
             SshWorkspaceBackend(sshPool, workspace.id, settings.toConnectionConfig())
-        } else {
-            manager.backend(workspace.root, workspace.shellCompatibilityMode)
         }
+        workspace.isTermux() -> TermuxWorkspaceBackend(workspace.root)
+        else -> manager.backend(workspace.root, workspace.shellCompatibilityMode)
+    }
 
     private fun SshWorkspaceSettings.toConnectionConfig() = SshConnectionConfig(
         host = host,
@@ -500,4 +531,14 @@ class WorkspaceRepository(
         private const val TAG = "WorkspaceRepository"
         private const val MAX_PREVIEW_BYTES = 512L * 1024
     }
+}
+
+/**
+ * Local files directory of a workspace: the proot manager's `files/` for LOCAL, `$TERMUX_HOME/plenum/<root>`
+ * for TERMUX. Pure so it is unit-testable without Android; SSH workspaces have no local files.
+ */
+fun localFilesDirOf(workspace: WorkspaceEntity, manager: WorkspaceManager, env: TermuxEnvironment): File = when {
+    workspace.isTermux() -> TermuxWorkspaceBackend.workspaceDir(env, workspace.root)
+    workspace.capabilities().localFiles -> manager.filesDir(workspace.root)
+    else -> error("Workspace files are not on this device: ${workspace.id}")
 }

@@ -36,6 +36,24 @@ internal val DEFAULT_ASSISTANTS = listOf(
 )
 
 val DEFAULT_SYSTEM_TTS_ID = Uuid.parse("026a01a2-c3a0-4fd5-8075-80e03bdef200")
+
+/**
+ * Plenum (2026-11-09): comrade's Kokoro behind its OpenAI-compatible route (`kokoro-tts.service`,
+ * 100.108.8.60:8774, tailnet only; the bearer token is ignored there). Seeded and selected by
+ * [Settings.withBuiltInDefaults] when BuildConfig.IS_PLENUM, so the chat read-aloud button and the
+ * Remote screen's tmux read-aloud speak with the same voice as the IME megaphone key.
+ */
+val PLENUM_KOKORO_TTS_ID = Uuid.parse("7a1f3c2e-5b6d-4e8f-9a0b-1c2d3e4f5a6b")
+internal val PLENUM_TTS_PROVIDERS = listOf(
+    TTSProviderSetting.OpenAI(
+        id = PLENUM_KOKORO_TTS_ID,
+        name = "comrade Kokoro",
+        apiKey = "plenum",
+        baseUrl = "http://100.108.8.60:8774/v1",
+        model = "kokoro",
+        voice = "af_heart",
+    )
+)
 internal val DEFAULT_TTS_PROVIDERS = listOf(
     TTSProviderSetting.SystemTTS(
         id = DEFAULT_SYSTEM_TTS_ID,

@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.data.datastore
 
+import me.rerere.rikkahub.BuildConfig
+
 /** 读盘后和每次修改后都要过一遍，保证内存里的设置始终是规整的。 */
 internal fun Settings.normalized(): Settings =
     withBuiltInDefaults().withoutInvalidReferences().withValuesInRange()
@@ -43,10 +45,21 @@ internal fun Settings.withBuiltInDefaults(): Settings {
             ttsProviders.add(defaultTTSProvider.copyProvider())
         }
     }
+    // Plenum: comrade's Kokoro is the voice unless the user picked another provider themselves
+    var selectedTTSProviderId = this.selectedTTSProviderId
+    if (BuildConfig.IS_PLENUM) {
+        PLENUM_TTS_PROVIDERS.forEach { plenumProvider ->
+            if (ttsProviders.none { provider -> provider.id == plenumProvider.id }) {
+                ttsProviders.add(plenumProvider.copyProvider())
+            }
+        }
+        if (selectedTTSProviderId == DEFAULT_SYSTEM_TTS_ID) selectedTTSProviderId = PLENUM_KOKORO_TTS_ID
+    }
     return copy(
         providers = providers,
         assistants = assistants,
         ttsProviders = ttsProviders,
+        selectedTTSProviderId = selectedTTSProviderId,
     )
 }
 

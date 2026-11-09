@@ -1234,6 +1234,17 @@
   <string name="remote_exited">Connection closed</string>
   <string name="remote_list_failed">Could not list sessions: %s</string>
   <string name="remote_no_sessions">No tmux sessions on comrade yet</string>
+  <string name="remote_copy_last">COPY</string>
+  <string name="remote_copy_last5">COPY×5</string>
+  <string name="remote_paste">PASTE</string>
+  <string name="remote_send_file">FILE</string>
+  <string name="remote_copied">Copied %d characters</string>
+  <string name="remote_clipboard_empty">Clipboard is empty</string>
+  <string name="remote_nothing_to_copy">Nothing to copy yet</string>
+  <string name="remote_peek_title">Last output</string>
+  <string name="remote_shelf">Shelf</string>
+  <string name="remote_shelf_actions">Actions</string>
+  <string name="remote_shelf_keys">Keys</string>
   <string name="extensions_page_workspace">Workspace</string>
   <string name="extensions_page_workspace_desc">Manage local working directories accessible by Agent</string>
   <string name="workspace_select">Select Workspace</string>

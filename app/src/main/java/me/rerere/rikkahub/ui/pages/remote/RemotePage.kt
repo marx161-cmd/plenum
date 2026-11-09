@@ -4,7 +4,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -44,6 +48,30 @@ import me.rerere.rikkahub.ui.components.terminal.TerminalPane
 import me.rerere.rikkahub.ui.theme.ColorMode
 import me.rerere.rikkahub.ui.theme.RikkahubTheme
 import org.koin.androidx.compose.koinViewModel
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.ui.graphics.Color
+import me.rerere.hugeicons.stroke.Menu01
+import me.rerere.rikkahub.ui.components.terminal.TerminalModifierState
+import me.rerere.rikkahub.ui.components.terminal.writeText
+import android.content.ClipData
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import com.termux.terminal.TerminalSession
+import kotlinx.coroutines.launch
+import me.rerere.rikkahub.ui.components.richtext.MaterialMarkdown
+import me.rerere.rikkahub.ui.context.LocalToaster
+import me.rerere.ui.toast.ToastType
+
+/** Everything currently in the scrollback plus the screen, soft-wrapped lines joined. */
+private fun TerminalSession.transcript(): String = emulator?.screen?.transcriptTextWithFullLinesJoined ?: ""
 
 private const val DEFAULT_SESSION = "claude"
 
@@ -55,59 +83,125 @@ fun RemotePage(vm: RemoteVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     var showSessions by remember { mutableStateOf(false) }
     var showConnection by remember { mutableStateOf(false) }
+    var peekText by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val toaster = LocalToaster.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+
+    fun copyOutputs(session: TerminalSession, n: Int) {
+        val text = lastOutputs(session.transcript(), n)
+        if (text.isBlank()) {
+            toaster.show(context.getString(R.string.remote_nothing_to_copy), type = ToastType.Info)
+            return
+        }
+        scope.launch {
+            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("remote", text)))
+            toaster.show(context.getString(R.string.remote_copied, text.length), type = ToastType.Success)
+        }
+    }
+
+    fun pasteClipboard(session: TerminalSession) {
+        scope.launch {
+            val text = clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+            if (text.isNullOrEmpty()) {
+                toaster.show(context.getString(R.string.remote_clipboard_empty), type = ToastType.Info)
+            } else {
+                val bytes = bracketedPaste(text)
+                session.write(bytes, 0, bytes.size)
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         if (state.session == null) vm.open(settings.lastSession ?: DEFAULT_SESSION)
     }
 
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val modifiers = remember(state.session) { TerminalModifierState() }
+
     RikkahubTheme(colorMode = ColorMode.DARK) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = { Text(state.sessionName ?: stringResource(R.string.remote_title)) },
-                    navigationIcon = { BackButton() },
-                    actions = {
-                        IconButton(onClick = { showSessions = true; vm.refreshSessions() }) {
-                            Icon(HugeIcons.CloudServer, stringResource(R.string.remote_sessions))
-                        }
-                        IconButton(onClick = { showConnection = true }) {
-                            Icon(HugeIcons.Settings03, stringResource(R.string.remote_connection))
-                        }
-                        if (state.session != null) {
-                            IconButton(onClick = { vm.close() }) {
-                                Icon(HugeIcons.Cancel01, stringResource(R.string.remote_disconnect))
-                            }
-                        }
-                    },
-                )
-            },
-        ) { innerPadding ->
-            val session = state.session
-            val client = state.client as? AppTerminalSessionClient
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            ) {
-                if (session != null && client != null) {
-                    TerminalPane(
-                        session = session,
-                        client = client,
-                        finished = state.finished,
-                        finishedText = state.exitDescription ?: stringResource(R.string.remote_exited),
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    if (state.finished) {
-                        Button(
-                            onClick = { vm.reconnect() },
-                            modifier = Modifier.align(Alignment.Center),
-                        ) { Text(stringResource(R.string.remote_reconnect)) }
+        // Buttons live in a shelf pulled in from the left screen edge, so the terminal keeps the full height
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            gesturesEnabled = true,
+            scrimColor = Color.Black.copy(alpha = 0.25f),
+            drawerContent = {
+                ModalDrawerSheet(modifier = Modifier.width(236.dp)) {
+                    state.session?.let { session ->
+                        RemoteShelf(
+                            modifiers = modifiers,
+                            onSendText = { session.writeText(it) },
+                            onCopyLast = { copyOutputs(session, 1) },
+                            onCopyLast5 = { copyOutputs(session, 5) },
+                            onPaste = { pasteClipboard(session) },
+                            onSendFile = { /* Task 4 */ },
+                            onPeek = {
+                                val text = lastOutputs(session.transcript(), 1)
+                                if (text.isBlank()) toaster.show(context.getString(R.string.remote_nothing_to_copy), type = ToastType.Info)
+                                else peekText = text
+                            },
+                        )
                     }
-                } else {
-                    Button(
-                        onClick = { vm.open(settings.lastSession ?: DEFAULT_SESSION) },
-                        modifier = Modifier.align(Alignment.Center),
-                    ) { Text(stringResource(R.string.remote_connect, settings.lastSession ?: DEFAULT_SESSION)) }
+                }
+            },
+        ) {
+            Scaffold(
+                topBar = {
+                    TopAppBar(
+                        title = { Text(state.sessionName ?: stringResource(R.string.remote_title)) },
+                        navigationIcon = { BackButton() },
+                        actions = {
+                            IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                                Icon(HugeIcons.Menu01, stringResource(R.string.remote_shelf))
+                            }
+                            IconButton(onClick = { showSessions = true; vm.refreshSessions() }) {
+                                Icon(HugeIcons.CloudServer, stringResource(R.string.remote_sessions))
+                            }
+                            IconButton(onClick = { showConnection = true }) {
+                                Icon(HugeIcons.Settings03, stringResource(R.string.remote_connection))
+                            }
+                            if (state.session != null) {
+                                IconButton(onClick = { vm.close() }) {
+                                    Icon(HugeIcons.Cancel01, stringResource(R.string.remote_disconnect))
+                                }
+                            }
+                        },
+                    )
+                },
+            ) { innerPadding ->
+                val session = state.session
+                val client = state.client as? AppTerminalSessionClient
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .consumeWindowInsets(innerPadding)
+                        // make room for the soft keyboard at its final height (same as the workspace terminal)
+                        .windowInsetsPadding(WindowInsets.imeAnimationTarget),
+                ) {
+                    if (session != null && client != null) {
+                        TerminalPane(
+                            session = session,
+                            client = client,
+                            finished = state.finished,
+                            finishedText = state.exitDescription ?: stringResource(R.string.remote_exited),
+                            modifier = Modifier.fillMaxSize(),
+                            modifiers = modifiers,
+                            extraKeys = { _, _ -> },
+                        )
+                        if (state.finished) {
+                            Button(
+                                onClick = { vm.reconnect() },
+                                modifier = Modifier.align(Alignment.Center),
+                            ) { Text(stringResource(R.string.remote_reconnect)) }
+                        }
+                    } else {
+                        Button(
+                            onClick = { vm.open(settings.lastSession ?: DEFAULT_SESSION) },
+                            modifier = Modifier.align(Alignment.Center),
+                        ) { Text(stringResource(R.string.remote_connect, settings.lastSession ?: DEFAULT_SESSION)) }
+                    }
                 }
             }
         }
@@ -122,6 +216,21 @@ fun RemotePage(vm: RemoteVM = koinViewModel()) {
                 },
                 onDismiss = { showSessions = false },
             )
+        }
+        peekText?.let { text ->
+            ModalBottomSheet(onDismissRequest = { peekText = null }) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 24.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(stringResource(R.string.remote_peek_title), style = MaterialTheme.typography.titleMedium)
+                    MaterialMarkdown(content = text)
+                }
+            }
         }
         if (showConnection) {
             ConnectionSheet(

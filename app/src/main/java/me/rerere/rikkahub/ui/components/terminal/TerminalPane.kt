@@ -2,7 +2,8 @@ package me.rerere.rikkahub.ui.components.terminal
 
 import android.graphics.Typeface
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +35,12 @@ import com.termux.terminal.TerminalSession
 import com.termux.view.TerminalView
 import me.rerere.rikkahub.R
 
+/** CTRL/ALT toggle state of a terminal, hoistable so a screen can render the keys elsewhere (e.g. a side shelf). */
+class TerminalModifierState {
+    var controlDown by mutableStateOf(false)
+    var altDown by mutableStateOf(false)
+}
+
 /**
  * One terminal: the termux TerminalView bound to [session] (12 sp JetBrains Mono, keyboard focus, dispose
  * handling), a footer when the session has [finished], and an extra-keys row below. Shared by the workspace
@@ -50,20 +57,17 @@ fun TerminalPane(
         val context = LocalContext.current
         remember(session) { AppTerminalViewClient(context) }
     },
-    extraKeys: @Composable (onSendText: (String) -> Unit, controlDown: Boolean, altDown: Boolean, onControlToggle: () -> Unit, onAltToggle: () -> Unit) -> Unit =
-        { onSendText, controlDown, altDown, onControlToggle, onAltToggle ->
-            DefaultTerminalExtraKeys(onSendText, controlDown, altDown, onControlToggle, onAltToggle)
-        },
+    modifiers: TerminalModifierState = remember(session) { TerminalModifierState() },
+    extraKeys: @Composable (onSendText: (String) -> Unit, modifiers: TerminalModifierState) -> Unit =
+        { onSendText, mods -> DefaultTerminalExtraKeys(onSendText, mods) },
 ) {
     val context = LocalContext.current
     val terminalTextSizePx = with(LocalDensity.current) { 12.sp.roundToPx() }
     val terminalTypeface = remember(context) {
         ResourcesCompat.getFont(context, R.font.jetbrains_mono) ?: Typeface.MONOSPACE
     }
-    var controlDown by remember(session) { mutableStateOf(false) }
-    var altDown by remember(session) { mutableStateOf(false) }
-    viewClient.controlDown = controlDown
-    viewClient.altDown = altDown
+    viewClient.controlDown = modifiers.controlDown
+    viewClient.altDown = modifiers.altDown
 
     DisposableEffect(session, viewClient) {
         onDispose {
@@ -120,19 +124,20 @@ fun TerminalPane(
                 )
             }
         }
-        extraKeys({ session.writeText(it) }, controlDown, altDown, { controlDown = !controlDown }, { altDown = !altDown })
+        extraKeys({ session.writeText(it) }, modifiers)
     }
 }
 
 @Composable
 fun DefaultTerminalExtraKeys(
     onSendText: (String) -> Unit,
-    controlDown: Boolean = false,
-    altDown: Boolean = false,
-    onControlToggle: () -> Unit = {},
-    onAltToggle: () -> Unit = {},
+    modifiers: TerminalModifierState,
     leading: @Composable RowScope.() -> Unit = {},
 ) {
+    val controlDown = modifiers.controlDown
+    val altDown = modifiers.altDown
+    val onControlToggle = { modifiers.controlDown = !modifiers.controlDown }
+    val onAltToggle = { modifiers.altDown = !modifiers.altDown }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -159,10 +164,12 @@ fun DefaultTerminalExtraKeys(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun TerminalExtraKey(
+fun TerminalExtraKey(
     label: String,
     selected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     Text(
@@ -176,7 +183,7 @@ internal fun TerminalExtraKey(
                 },
                 shape = RoundedCornerShape(6.dp),
             )
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         style = MaterialTheme.typography.labelMedium,
         color = if (selected) {

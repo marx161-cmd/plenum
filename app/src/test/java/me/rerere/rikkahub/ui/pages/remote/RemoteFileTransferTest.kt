@@ -14,7 +14,7 @@ class RemoteFileTransferTest {
 
     @Test
     fun uploadArgsTargetDropFolder() =
-        assertEquals("comrade@100.108.8.60:~/drop/shot.png", RemoteFileTransfer.uploadArgs(s, "/tmp/x/shot.png", "shot.png", "~/drop").last())
+        assertEquals("comrade@100.108.8.60:~/'drop/shot.png'", RemoteFileTransfer.uploadArgs(s, "/tmp/x/shot.png", "shot.png", "~/drop").last())
 
     @Test
     fun uploadArgsNeverPrompt() {
@@ -33,7 +33,7 @@ class RemoteFileTransferTest {
 
     @Test
     fun mkdirArgsCreateDropDir() =
-        assertEquals(listOf("--", "mkdir", "-p", "~/drop"), RemoteFileTransfer.mkdirArgs(s, "~/drop").takeLast(4))
+        assertEquals(listOf("--", "mkdir -p ~/'drop'"), RemoteFileTransfer.mkdirArgs(s, "~/drop").takeLast(2))
 
     @Test
     fun remoteDropPathJoinsWithOneSlash() = assertEquals("~/drop/shot.png", RemoteFileTransfer.remoteDropPath("~/drop/", "shot.png"))
@@ -43,12 +43,12 @@ class RemoteFileTransferTest {
 
     @Test
     fun statArgsAskSizeAndType() =
-        assertEquals(listOf("--", "stat", "-c", "%s %F", "/tmp/x.png"), RemoteFileTransfer.statArgs(s, "/tmp/x.png").takeLast(5))
+        assertEquals(listOf("--", "stat -L -c '%s %F' '/tmp/x.png'"), RemoteFileTransfer.statArgs(s, "/tmp/x.png").takeLast(2))
 
     @Test
     fun downloadArgsCopyFromComrade() {
         val a = RemoteFileTransfer.downloadArgs(s, "/tmp/x.png", "/cache/x.png")
-        assertEquals(listOf("comrade@100.108.8.60:/tmp/x.png", "/cache/x.png"), a.takeLast(2))
+        assertEquals(listOf("comrade@100.108.8.60:'/tmp/x.png'", "/cache/x.png"), a.takeLast(2))
         assertTrue(a.contains("BatchMode=yes"))
     }
 
@@ -80,6 +80,16 @@ class RemoteFileTransferTest {
         }
         val r = RemoteFileTransfer.download(s, "/tmp/x", tmp.newFolder("cache"), runner)
         assertTrue(r.exceptionOrNull()!!.message!!.contains("No such file"))
+    }
+
+    @Test
+    fun emptyRegularFileIsAccepted() = runTest {
+        val cache = tmp.newFolder("cache")
+        val runner: suspend (String, List<String>) -> CommandOutcome = { exe, args ->
+            if (exe == RemoteCommands.SCP) java.io.File(args.last()).writeText("")
+            CommandOutcome(0, "0 regular empty file\n", "")
+        }
+        assertTrue(RemoteFileTransfer.download(s, "/tmp/empty", cache, runner).isSuccess)
     }
 
     @Test

@@ -55,4 +55,15 @@ class TerminalOutputSegmenterTest {
 
     @Test
     fun bracketedPasteWrapsText() = assertArrayEquals("\u001B[200~hi\n\u001B[201~".toByteArray(), bracketedPaste("hi\n"))
+
+    @Test
+    fun bracketedPasteStripsEscapeSoThePasteCannotEndEarly() =
+        assertArrayEquals("\u001B[200~a[201~b\u001B[201~".toByteArray(), bracketedPaste("a\u001B[201~b"))
+
+    @Test
+    fun approvalPromptIsDetectedOnScreenTail() {
+        val tail = "Bash command\n  rm -rf build\n\nDo you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again for rm commands\n  3. No\n"
+        assertEquals(true, looksLikeApprovalPrompt(tail))
+        assertEquals(false, looksLikeApprovalPrompt("⏺ Done.\n\n> "))
+    }
 }

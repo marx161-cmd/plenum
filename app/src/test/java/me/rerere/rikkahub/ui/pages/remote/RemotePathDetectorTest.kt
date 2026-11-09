@@ -19,6 +19,9 @@ class RemotePathDetectorTest {
     fun doesNotMatchUrlPaths() = assertNull(findRemotePathAt("https://example.com/home/x", 20))
 
     @Test
+    fun stopsAtShellMetacharacters() = assertEquals("/tmp/x", findRemotePathAt("/tmp/x&rm -rf ~/foo", 3))
+
+    @Test
     fun stripsClaudeCodeLineGutterPrefix() =
         assertEquals("/home/comrade/shots/out.md", findRemotePathAt("  ⎿  Wrote /home/comrade/shots/out.md (12 lines)", 20))
 }

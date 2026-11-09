@@ -13,12 +13,27 @@ class RemoteCommandsTest {
         val a = RemoteCommands.attachArgs(s, "claude")
         assertEquals("-tt", a.first())
         assertTrue(a.containsAll(listOf("-o", "ConnectTimeout=10", "-o", "BatchMode=yes", "-l", "comrade", "100.108.8.60")))
-        assertEquals(listOf("--", "tmux", "new-session", "-A", "-s", "claude"), a.takeLast(6))
+        // one pre-quoted remote command: ssh joins the args and the remote shell re-splits them
+        assertEquals(listOf("--", "tmux -u new-session -A -s 'claude'"), a.takeLast(2))
+    }
+
+    @Test
+    fun shQuoteEscapesSingleQuotes() = assertEquals("'a'\\''b'", RemoteCommands.shQuote("a'b"))
+
+    @Test
+    fun quoteRemotePathKeepsTildeExpandable() {
+        assertEquals("~/'shots/a b.png'", RemoteCommands.quoteRemotePath("~/shots/a b.png"))
+        assertEquals("'/tmp/x'", RemoteCommands.quoteRemotePath("/tmp/x"))
+        assertEquals("'~weird'", RemoteCommands.quoteRemotePath("~weird"))
     }
 
     @Test
     fun listSessionsArgsEndWithTmuxFormat() =
-        assertEquals(listOf("--", "tmux", "list-sessions", "-F", "#S"), RemoteCommands.listSessionsArgs(s).takeLast(5))
+        assertEquals(listOf("--", "tmux list-sessions -F '#S'"), RemoteCommands.listSessionsArgs(s).takeLast(2))
+
+    @Test
+    fun capturePaneArgsQuoteTheSessionName() =
+        assertEquals("tmux capture-pane -p -J -S -3000 -t 'my session'", RemoteCommands.capturePaneArgs(s, "my session").last())
 
     @Test
     fun parseSessionListReturnsNames() =

@@ -22,12 +22,27 @@ object RemoteCommands {
         s.host,
     )
 
-    /** Attach to (or create) the tmux session; `-tt` forces a PTY so the TUI runs. */
+    /**
+     * ssh joins everything after the host into ONE string and the remote login shell re-splits it, so the
+     * remote command is always passed pre-quoted as a single argument (`tmux -F #S` would otherwise lose
+     * the `#S` to a bash comment, `stat -c %s %F` would treat `%F` as a file name).
+     */
+    fun shQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
+
+    /** Quote a remote path but keep a leading `~/` unquoted so the remote shell still expands it. */
+    fun quoteRemotePath(path: String): String =
+        if (path.startsWith("~/")) "~/" + shQuote(path.removePrefix("~/")) else shQuote(path)
+
+    /** Attach to (or create) the tmux session; `-tt` forces a PTY so the TUI runs; `-u` = UTF-8 regardless of the remote locale. */
     fun attachArgs(s: RemoteTerminalSettings, session: String): List<String> =
-        listOf("-tt") + sshBaseArgs(s) + listOf("--", "tmux", "new-session", "-A", "-s", session)
+        listOf("-tt") + sshBaseArgs(s) + listOf("--", "tmux -u new-session -A -s ${shQuote(session)}")
 
     fun listSessionsArgs(s: RemoteTerminalSettings): List<String> =
-        sshBaseArgs(s) + listOf("--", "tmux", "list-sessions", "-F", "#S")
+        sshBaseArgs(s) + listOf("--", "tmux list-sessions -F '#S'")
+
+    /** tmux's own history of the pane (3000 lines, wrapped lines joined) - the TUI runs on the alternate screen, so the local scrollback is one screen only. */
+    fun capturePaneArgs(s: RemoteTerminalSettings, session: String): List<String> =
+        sshBaseArgs(s) + listOf("--", "tmux capture-pane -p -J -S -3000 -t ${shQuote(session)}")
 
     /** `tmux list-sessions -F '#S'` output -> names; "no server running" is an empty list, anything else failed. */
     fun parseSessionList(output: String, exitCode: Int): Result<List<String>> {

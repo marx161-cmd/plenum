@@ -1222,6 +1222,8 @@
   <string name="extensions_page_remote">Remote</string>
   <string name="extensions_page_remote_desc">Attach to comrade\'s Claude Code / opencode tmux sessions</string>
   <string name="remote_title">Remote</string>
+  <string name="remote_drawer_section">comrade</string>
+  <string name="remote_drawer_open">Remote terminal…</string>
   <string name="remote_sessions">Sessions on comrade</string>
   <string name="remote_new_session">New session…</string>
   <string name="remote_connection">Connection</string>
@@ -1251,6 +1253,7 @@
   <string name="remote_send_needs_session">Connect to a session first</string>
   <string name="remote_compose_hint">Type here, autocorrect on. ⏎ sends; hold ⏎ to insert without Enter</string>
   <string name="remote_compose_toggle">Text box</string>
+  <string name="remote_enter_blocked_prompt">Pasted without Enter: an approval prompt is open</string>
   <string name="remote_fetching">Fetching %s…</string>
   <string name="remote_fetch_failed">Could not fetch: %s</string>
   <string name="remote_saved_to_downloads">Saved to Download/Plenum/%s</string>

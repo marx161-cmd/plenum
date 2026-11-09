@@ -32,5 +32,11 @@ fun segmentTerminalOutputs(transcript: String): List<String> {
 fun lastOutputs(transcript: String, n: Int): String =
     segmentTerminalOutputs(transcript).takeLast(n).joinToString("\n\n---\n\n")
 
-/** Bracketed paste: the TUI receives the text as one paste, not as keystrokes. */
-fun bracketedPaste(text: String): ByteArray = ("\u001B[200~" + text + "\u001B[201~").toByteArray(Charsets.UTF_8)
+/** Bracketed paste: the TUI receives the text as one paste, not as keystrokes. ESC is stripped so a pasted `ESC[201~` cannot end the paste early. */
+fun bracketedPaste(text: String): ByteArray =
+    ("\u001B[200~" + text.replace("\u001B", "") + "\u001B[201~").toByteArray(Charsets.UTF_8)
+
+private val APPROVAL_PROMPT = Regex("""Do you want to|❯\s*1\.\s*Yes|Yes, and don't ask again|\(y/n\)|\[Y/n\]""")
+
+/** True when the visible screen tail shows a Claude Code / shell approval prompt: Enter would confirm it. */
+fun looksLikeApprovalPrompt(screenTail: String): Boolean = APPROVAL_PROMPT.containsMatchIn(screenTail)

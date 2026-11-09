@@ -3,6 +3,8 @@ package me.rerere.rikkahub
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import androidx.core.content.IntentCompat
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
@@ -245,7 +247,9 @@ class RouteActivity : ComponentActivity() {
             }
             Intent.ACTION_SEND -> Screen.ShareHandler(
                 text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty(),
-                streamUri = intent.getStringExtra(Intent.EXTRA_STREAM),
+                // EXTRA_STREAM is a Parcelable Uri, not a String (upstream read it as a String and always got null)
+                streamUri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.toString()
+                    ?: intent.getStringExtra(Intent.EXTRA_STREAM),
             )
             Intent.ACTION_PROCESS_TEXT -> Screen.ShareHandler(
                 text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString().orEmpty(),
@@ -574,8 +578,8 @@ class RouteActivity : ComponentActivity() {
                                 WorkspaceTerminalPage(key.id)
                             }
 
-                            entry<Screen.Remote> {
-                                RemotePage()
+                            entry<Screen.Remote> { key ->
+                                RemotePage(initialSession = key.session)
                             }
 
                             entry<Screen.WorkspaceSshEditor> { key ->
@@ -811,7 +815,7 @@ sealed interface Screen : NavKey {
 
     /** Plenum: comrade tmux sessions in an embedded terminal over Termux's ssh */
     @Serializable
-    data object Remote : Screen
+    data class Remote(val session: String? = null) : Screen
 
     @Serializable
     data class WorkspaceDetail(val id: String) : Screen

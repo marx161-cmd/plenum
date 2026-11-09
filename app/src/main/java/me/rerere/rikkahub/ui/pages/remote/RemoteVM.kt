@@ -153,6 +153,9 @@ class RemoteVM(
         }
     }
 
+    /** Text to segment for COPY/peek: tmux's own history (the TUI's alternate screen has no local scrollback), local screen as fallback. */
+    suspend fun transcriptForCopy(local: () -> String): String = manager.captureTranscript() ?: local()
+
     fun setComposeBar(enabled: Boolean) {
         viewModelScope.launch { settingsStore.update { it.copy(remoteTerminal = it.remoteTerminal.copy(composeBar = enabled)) } }
     }

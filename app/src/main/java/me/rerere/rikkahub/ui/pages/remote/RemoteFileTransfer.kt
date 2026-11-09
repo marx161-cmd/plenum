@@ -16,19 +16,20 @@ object RemoteFileTransfer {
     private val SAFE_CHAR = Regex("""[^A-Za-z0-9._-]""")
 
     fun mkdirArgs(s: RemoteTerminalSettings, dropDir: String): List<String> =
-        RemoteCommands.sshBaseArgs(s) + listOf("--", "mkdir", "-p", dropDir)
+        RemoteCommands.sshBaseArgs(s) + listOf("--", "mkdir -p ${RemoteCommands.quoteRemotePath(dropDir)}")
 
+    /** scp hands the remote path to the remote shell too, hence the same quoting. */
     fun uploadArgs(s: RemoteTerminalSettings, localPath: String, remoteName: String, dropDir: String): List<String> =
-        SCP_OPTS + listOf(localPath, "${s.user}@${s.host}:${remoteDropPath(dropDir, remoteName)}")
+        SCP_OPTS + listOf(localPath, "${s.user}@${s.host}:${RemoteCommands.quoteRemotePath(remoteDropPath(dropDir, remoteName))}")
 
     fun remoteDropPath(dropDir: String, remoteName: String): String = dropDir.trimEnd('/') + "/" + remoteName
 
     /** `stat -c '%s %F'` -> "<bytes> <type>" on comrade. */
     fun statArgs(s: RemoteTerminalSettings, remotePath: String): List<String> =
-        RemoteCommands.sshBaseArgs(s) + listOf("--", "stat", "-c", "%s %F", remotePath)
+        RemoteCommands.sshBaseArgs(s) + listOf("--", "stat -L -c '%s %F' ${RemoteCommands.quoteRemotePath(remotePath)}")
 
     fun downloadArgs(s: RemoteTerminalSettings, remotePath: String, localPath: String): List<String> =
-        SCP_OPTS + listOf("${s.user}@${s.host}:$remotePath", localPath)
+        SCP_OPTS + listOf("${s.user}@${s.host}:${RemoteCommands.quoteRemotePath(remotePath)}", localPath)
 
     const val MAX_DOWNLOAD_BYTES: Long = 64L * 1024 * 1024
 
@@ -47,7 +48,7 @@ object RemoteFileTransfer {
         val parts = stat.stdout.trim().split(" ", limit = 2)
         val size = parts.getOrNull(0)?.toLongOrNull() ?: error("unexpected stat output: ${stat.stdout.trim()}")
         val type = parts.getOrNull(1).orEmpty()
-        if (type != "regular file") error("not a regular file ($type)")
+        if (!type.startsWith("regular")) error("not a regular file ($type)")
         if (size > MAX_DOWNLOAD_BYTES) error("file is ${size / (1024 * 1024)} MB, limit 64 MB")
         val dir = java.io.File(cacheDir, "remote-view").also { it.mkdirs() }
         val local = java.io.File(dir, remotePath.substringAfterLast('/').ifEmpty { "file" })

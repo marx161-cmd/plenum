@@ -91,7 +91,7 @@ private const val DEFAULT_SESSION = "claude"
 /** comrade's tmux sessions in an embedded terminal (Termux ssh). The terminal is the truth; no chat UI here. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RemotePage(vm: RemoteVM = koinViewModel()) {
+fun RemotePage(initialSession: String? = null, vm: RemoteVM = koinViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     var showSessions by remember { mutableStateOf(false) }
@@ -103,14 +103,22 @@ fun RemotePage(vm: RemoteVM = koinViewModel()) {
     val scope = rememberCoroutineScope()
 
     fun copyOutputs(session: TerminalSession, n: Int) {
-        val text = lastOutputs(session.transcript(), n)
-        if (text.isBlank()) {
-            toaster.show(context.getString(R.string.remote_nothing_to_copy), type = ToastType.Info)
-            return
-        }
         scope.launch {
+            val text = lastOutputs(vm.transcriptForCopy { session.transcript() }, n)
+            if (text.isBlank()) {
+                toaster.show(context.getString(R.string.remote_nothing_to_copy), type = ToastType.Info)
+                return@launch
+            }
             clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("remote", text)))
             toaster.show(context.getString(R.string.remote_copied, text.length), type = ToastType.Success)
+        }
+    }
+
+    fun peekLast(session: TerminalSession) {
+        scope.launch {
+            val text = lastOutputs(vm.transcriptForCopy { session.transcript() }, 1)
+            if (text.isBlank()) toaster.show(context.getString(R.string.remote_nothing_to_copy), type = ToastType.Info)
+            else peekText = text
         }
     }
 
@@ -126,8 +134,11 @@ fun RemotePage(vm: RemoteVM = koinViewModel()) {
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (state.session == null) vm.open(settings.lastSession ?: DEFAULT_SESSION)
+    LaunchedEffect(initialSession) {
+        when {
+            initialSession != null -> vm.open(initialSession)
+            state.session == null -> vm.open(settings.lastSession ?: DEFAULT_SESSION)
+        }
     }
 
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -173,11 +184,7 @@ fun RemotePage(vm: RemoteVM = koinViewModel()) {
                                 scope.launch { drawerState.close() }
                                 pickFile.launch(arrayOf("*/*"))
                             },
-                            onPeek = {
-                                val text = lastOutputs(session.transcript(), 1)
-                                if (text.isBlank()) toaster.show(context.getString(R.string.remote_nothing_to_copy), type = ToastType.Info)
-                                else peekText = text
-                            },
+                            onPeek = { peekLast(session) },
                         )
                     }
                 }
@@ -238,10 +245,16 @@ fun RemotePage(vm: RemoteVM = koinViewModel()) {
                             )
                             if (settings.composeBar) {
                                 ComposeBar(
+                                    enabled = !state.finished,
                                     onSend = { text, enter ->
                                         val bytes = bracketedPaste(text)
                                         session.write(bytes, 0, bytes.size)
-                                        if (enter) session.writeText("\r")
+                                        // never let ⏎ confirm an approval prompt that appeared while typing
+                                        if (enter && looksLikeApprovalPrompt(session.transcript().takeLast(1_500))) {
+                                            toaster.show(context.getString(R.string.remote_enter_blocked_prompt), type = ToastType.Info)
+                                        } else if (enter) {
+                                            session.writeText("\r")
+                                        }
                                     },
                                 )
                             }
@@ -404,10 +417,10 @@ private fun ConnectionSheet(
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ComposeBar(onSend: (text: String, enter: Boolean) -> Unit) {
+private fun ComposeBar(enabled: Boolean, onSend: (text: String, enter: Boolean) -> Unit) {
     var text by remember { mutableStateOf("") }
     fun submit(enter: Boolean) {
-        if (text.isEmpty()) return
+        if (text.isEmpty() || !enabled) return  // keep the text when the connection is gone
         onSend(text, enter)
         text = ""
     }
@@ -431,11 +444,12 @@ private fun ComposeBar(onSend: (text: String, enter: Boolean) -> Unit) {
                 imeAction = ImeAction.Send,
             ),
             keyboardActions = KeyboardActions(onSend = { submit(enter = true) }),
+            enabled = enabled,
         )
         Text(
             text = "⏎",
             modifier = Modifier
-                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp))
+                .background(if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
                 .combinedClickable(onClick = { submit(enter = true) }, onLongClick = { submit(enter = false) })
                 .padding(horizontal = 14.dp, vertical = 14.dp),
             color = MaterialTheme.colorScheme.onPrimary,

@@ -5,7 +5,7 @@ package me.rerere.rikkahub.ui.pages.remote
  * Absolute paths under the usual roots or ~/…; URLs are excluded by the look-behind (no word char, slash,
  * dot or colon right before). Trailing punctuation is trimmed.
  */
-private val PATH_REGEX = Regex("""(?<![\w/.:~])(?:~|/(?:home|tmp|srv|var|opt|mnt|run|data|etc|usr|root|builds))/[^\s"'`<>()\[\]{}|;:]+""")
+private val PATH_REGEX = Regex("""(?<![\w/.:~])(?:~|/(?:home|tmp|srv|var|opt|mnt|run|data|etc|usr|root|builds))/[^\s"'`<>()\[\]{}|;:$&*!=\\]+""")
 private val TRAILING = charArrayOf('.', ',', ';', ':', '!', '?', ')', ']', '}', '\'', '"')
 
 /** The path under [index] in [line], or null when the tap is not on one. */

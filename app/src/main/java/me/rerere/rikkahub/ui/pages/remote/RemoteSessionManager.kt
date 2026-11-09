@@ -5,16 +5,13 @@ import com.termux.terminal.LocalPtyTransport
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 import com.termux.terminal.TerminalTransport
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.data.datastore.RemoteTerminalSettings
 import me.rerere.rikkahub.ui.components.terminal.AppTerminalSessionClient
 import me.rerere.workspace.termux.TermuxEnvironment
-import java.util.concurrent.TimeUnit
 
 data class RemoteState(
     val sessionName: String? = null,
@@ -72,25 +69,18 @@ class RemoteSessionManager(
         _state.value = RemoteState()
     }
 
-    /** `tmux list-sessions` on comrade through a non-PTY ssh; 15 s budget; never throws. */
-    suspend fun listSessions(): Result<List<String>> = withContext(Dispatchers.IO) {
-        runCatching {
-            val builder = ProcessBuilder(listOf(RemoteCommands.SSH) + RemoteCommands.listSessionsArgs(settings()))
-                .redirectErrorStream(true)
-            builder.environment().clear()
-            RemoteCommands.childEnv().forEach { kv ->
-                val (k, v) = kv.split("=", limit = 2)
-                builder.environment()[k] = v
-            }
-            val process = builder.start()
-            process.outputStream.close()
-            val output = process.inputStream.bufferedReader().readText()
-            if (!process.waitFor(15, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                throw IllegalStateException("ssh timed out after 15 s")
-            }
-            RemoteCommands.parseSessionList(output, process.exitValue()).getOrThrow()
-        }
+    /** `tmux list-sessions` on comrade through a non-PTY ssh; 15 s budget (kills a hung ssh); never throws. */
+    suspend fun listSessions(): Result<List<String>> {
+        val out = RemoteFileTransfer.run(RemoteCommands.SSH, RemoteCommands.listSessionsArgs(settings()), 15_000)
+        return if (out.ok) RemoteCommands.parseSessionList(out.stdout, 0)
+        else RemoteCommands.parseSessionList(out.stdout + out.stderr, out.exitCode)
+    }
+
+    /** tmux's own pane history for copy/peek; null when comrade cannot be reached. */
+    suspend fun captureTranscript(): String? {
+        val name = _state.value.sessionName ?: return null
+        val out = RemoteFileTransfer.run(RemoteCommands.SSH, RemoteCommands.capturePaneArgs(settings(), name), 15_000)
+        return if (out.ok) out.stdout else null
     }
 
     /** The session reports its end only to its client; mirror it into the state flow via the transport's exit. */

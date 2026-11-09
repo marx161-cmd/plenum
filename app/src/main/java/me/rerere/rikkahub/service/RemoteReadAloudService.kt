@@ -91,9 +91,11 @@ class RemoteReadAloudService : Service() {
 
     private suspend fun runUntilToggledOff() {
         val controller = controller ?: return
-        // provider follows the TTS settings (the plenum flavor seeds comrade's Kokoro and selects it)
-        launchIn { settingsStore.settingsFlow.map { s -> s.ttsProviders.firstOrNull { it.id == s.selectedTTSProviderId } }
-            .distinctUntilChanged().collect { controller.setProvider(it) } }
+        // provider follows the TTS settings (the plenum flavor seeds comrade's Kokoro and selects it). Set it
+        // synchronously first: the launched collector only runs once this coroutine suspends, and the greeting
+        // below must not hit "No TTS provider selected" (seen in logcat on the first phone test, 2026-11-09).
+        controller.setProvider(settingsStore.settingsFlow.value.selectedTtsProvider())
+        launchIn { settingsStore.settingsFlow.map { it.selectedTtsProvider() }.distinctUntilChanged().collect { controller.setProvider(it) } }
         launchIn { controller.isSpeaking.collect { speaking -> if (speaking) wakeLock?.acquire(WAKE_LOCK_MAX_MS) else wakeLock?.release() } }
         launchIn { controller.error.collect { if (it != null) Log.w(TAG, "TTS: $it") } }
         launchIn { manager.state.map { it.sessionName }.distinctUntilChanged().collect { updateNotification(it) } }
@@ -112,6 +114,9 @@ class RemoteReadAloudService : Service() {
     }
 
     private fun launchIn(block: suspend () -> Unit) { scope.launch { block() } }
+
+    private fun me.rerere.rikkahub.data.datastore.Settings.selectedTtsProvider() =
+        ttsProviders.firstOrNull { it.id == selectedTTSProviderId }
 
     private fun enterForeground(): Boolean = try {
         val notification = buildNotification(manager.state.value.sessionName)

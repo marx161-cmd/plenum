@@ -339,3 +339,33 @@ order) stands.
   normalised text plus prefix/suffix match (top-cut blocks, user scroll-back). Known loss: text that
   appears and leaves within one repaint; streaming makes this rare; fallback = `tui: "default"`.
 - opencode: same code path on its live session; chrome patterns for its box drawing; best effort.
+
+## 2026-11-09 — tmux read-aloud SHIPPED (commits 149bc3a8..9fe51a73, plan `docs/plans/2026-11-09-plenum-tmux-read-aloud.md`)
+
+- **User verdict (first install 18:03, phone test in the pocket): "Everything works perfectly"**, and later, hearing
+  this session narrated: "insanely convenient". Only remark: scrolling back through Claude Code's history reads
+  older blocks → user: toggle off while scrolling, fine. **Accepted limitation**, not a bug to chase.
+- Built as planned (6 tasks, TDD, native execution, ledger `.superpowers/sdd/2026-11-09-plenum-tmux-read-aloud/`):
+  Kokoro `POST /v1/audio/speech` (+ bind 100.108.8.60, `~/kokoro-tts/openai_compat.py`, 9 tests) → plenum flavor seeds
+  and selects TTS provider "comrade Kokoro" (`BuildConfig.IS_PLENUM`) → `ReadAloudNarrator` (frame diff, 18 tests on real
+  captures) → `RemoteSessionManager.screenChanged` tick per redraw → `ReadAloudEngine` (debounce 400 ms) →
+  `RemoteReadAloudService` (`mediaPlayback` FGS, own TtsController, wake lock, Stop in notification) → speaker toggle in
+  the Remote top bar, setting `remoteTerminal.readAloud`. The chat read-aloud button speaks with Kokoro too.
+- Deviations from the plan, all ledgered as rulings: first frame after toggle-on only seeds (nothing on screen is
+  read back); Tool/Ask blocks are complete once stable; tick hook = `AppTerminalSessionClient(onTextChanged)` (a
+  wrapper would have broken the TerminalView hand-over); `screenChanged` replay = 1; narrator reset on session NAME
+  change; provider followed live from settings.
+- Fresh-reviewer pass (0 critical / 3 important / 7 minor) → fixed in 9fe51a73: Kokoro switch only on first seed
+  (System TTS selectable again; user: "doesn't matter, if comrade is down I have no tmux either" — kept, harmless);
+  top-cut `⎿` result continuation lines never spoken; an approval menu / tool call that just appeared is announced even
+  if the same words were heard before; empty `❯` input line is chrome. **Found on the way: `remoteTerminal` settings
+  (host/login/drop folder/last session/compose bar) had never been registered in `SETTINGS_FIELDS` since step 3, so
+  they never reached disk** — registered as `remote_terminal`; the read-aloud toggle now survives app restarts.
+- Deferred minors (ledger): START_STICKY cold restart greets/stops on dummy settings (no crash); wake lock not
+  re-acquired after 10 min of continuous speech; an exception in one frame ends narration silently; Kokoro
+  Content-Length unguarded; PlenumTtsDefaultsTest is plenum-flavor-only; debounce starvation not measured.
+- Fallback if the screen diff ever loses text: Claude Code `"tui": "default"` (classic renderer = real scrollback);
+  `axScreenReader` exists too. Not done, not needed so far.
+- Open ideas, not asked for: both sessions at once (second attach), preemption of narration by questions, headphone-only
+  routing, voice replies via `dictate-piece`.
+- Final build installed 2026-11-09 18:38:40 (3.1.1-plenum, arm64 APK sha256 3205d64a…) via `blazer-sysapp-update`; still vc194, same OTA trap as before.

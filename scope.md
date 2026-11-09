@@ -239,3 +239,103 @@ tappable paths → in-app viewer with save-to-phone). Decided today with the use
   "tmux" button that sends Ctrl+Space (NUL) instead of Ctrl+B / Ctrl+B Ctrl+B.
 - **tmux sessions pinned ABOVE the chats** in the drawer (user 2026-11-09: "theyre all the way below everything").
 - Installed 07:03 (APK sha256 e59fbf36…). Accepted by user 2026-11-09: "thats so much more usable".
+
+## 2026-11-09 — Addition: tmux read-aloud (per-session toggle, Kokoro voice)
+
+**User intent (2026-11-09):** be outside with the phone in the pocket and hear every step the agents in
+comrade's tmux sessions (claude, opencode) take — "every single step spoken out, no tool output but the
+intermediate steps, so I know if I need to interact". Screen off, headphones, fully automatic once a
+toggle is on. The user rejected a comrade-side daemon design (DeepSeek, opencode session
+`ses_e40137976ffetnnLovgwFsfTOw`: transcript tailing + SSE + new TCP protocol) as "too much plumbing":
+**route it through Plenum's existing read-aloud, give each tmux session a toggle, grab the text the
+terminal already shows.**
+
+**Facts verified live before deciding:**
+- The voice the user knows ("TT5"/"whisper" in conversation) is **Kokoro**: `kokoro-tts.service` on
+  comrade, CPU, `127.0.0.1:8774`, `POST /speak` -> PCM, `textclean.py` in front. The IME megaphone key
+  (SpectreBoard -> UDTTSR -> ssh `speak-text`) uses it: 32 jobs in 30 days. F5-TTS served 0 requests
+  and was **disabled for good 2026-11-09** (it idled on the dGPU with ~950 MB VRAM).
+- Plenum's TTS stack: `speech/` module, `TtsController` (160-char `TextChunker`, prefetch 2, ExoPlayer
+  `AudioPlayer` that plays MP3/WAV bytes and wraps PCM into WAV), providers incl.
+  `TTSProviderSetting.OpenAI` (`POST {baseUrl}/audio/speech`, body `model/input/voice/response_format=mp3`,
+  whole body = one chunk). `CustomTtsState.speak(text, flushCalled=false)` appends to the queue.
+- **Both tmux panes run on the alternate screen with `history_size 0`** (claude 2.1.319 and opencode
+  2.2.5, pane 58x46 = the phone client). So there is NO scrollback anywhere: `capture-pane -S -3000`
+  (COPY) and the phone's local terminal buffer both only ever see the visible screen. The readout is a
+  **screen diff**, best effort, same class as COPY.
+- Claude Code frame anatomy (captured): reply paragraphs `● text…` (U+25CF; the segmenter's `⏺`
+  U+23FA must be accepted too), tool call = `● <Bash description>` followed by `⎿  $ cmd` result lines,
+  collapsed `Ran N shell commands`, spinner `✢/✻/· Transmuting… (3m 46s · ↓ 12.4k tokens)`, turn end
+  `✻ Worked for 1m 5s · done 4:18 PM`, user echo `❯ text`, chrome = `────` rules + `❯ ` input box +
+  `⏵⏵ bypass permissions…` status line. opencode = box-drawing chrome (`┃`, `╹▀▀`), status footer.
+
+**Decisions:**
+1. **Text source = tmux `capture-pane -p -J` polled over ONE persistent non-PTY ssh per toggled
+   session** (the loop is an inline command string in `RemoteCommands`, like the others; no new file on
+   comrade; frames separated by a control char; ~1.5 s period). Chosen over diffing the phone's local
+   terminal buffer because (a) it does not add a tmux client (an attach resizes the shared pane), (b) it
+   works with the Remote screen closed, (c) the content is identical (alternate screen, see above).
+   Phone-local buffer diff stays the documented fallback.
+2. **Spoken / skipped** (pure-Kotlin classifier, unit-tested, lives next to `TerminalOutputSegmenter`):
+   speak `●` narration paragraphs; speak tool calls as their description line ("Running: …" prefix
+   dropped if the line already reads like one); speak questions/approval menus (`Do you want to`,
+   `❯ 1. Yes`, AskUserQuestion boxes) in full; speak the turn end as "Done"; skip `⎿` result lines,
+   `Ran N …` summaries, spinner/status/chrome, user echo, `✻ Worked for …` details beyond "Done";
+   thinking is never on screen. Blocks = blank-line separated; a block is spoken once it is stable
+   across two frames and something sits below it (not the still-streaming paragraph). Dedupe by
+   normalised block text, plus prefix/suffix match so a block cut at the top of the screen is not re-read.
+3. **Voice path = Plenum's own TTS**, provider `OpenAI` pointed at Kokoro. Kokoro gets an
+   OpenAI-compatible `POST /v1/audio/speech` route (`input/voice/speed/response_format` wav|mp3|pcm;
+   mp3 via ffmpeg libmp3lame, present) and binds `100.108.8.60` in addition to `127.0.0.1`
+   (tailnet only; bearer token accepted and ignored — tailnet is trusted, see feedback memory).
+   `/speak` and the megaphone path are untouched. The plenum flavor seeds a "comrade Kokoro" TTS
+   provider (`http://100.108.8.60:8774/v1`, voice `af_heart`, speed 1.1) and selects it when the
+   user has not chosen a provider yet; the chat read-aloud button then also speaks with Kokoro.
+4. **Toggle** = speaker icon on each tmux row in the drawer's comrade section (and the Remote top
+   bar for the open session). Toggled names persist in `RemoteTerminalSettings.readAloud: Set<String>`
+   so they survive restarts and the box reboot; a reconnect loop keeps polling when ssh drops.
+5. **Screen-off** = `RemoteReadAloudService`, foreground type **`mediaPlayback`** (new permission
+   `FOREGROUND_SERVICE_MEDIA_PLAYBACK`; NOT `dataSync`, which Android caps at 6 h/day), its own
+   `TtsController` instance (not the Compose-scoped one), partial wake lock while speaking, ongoing
+   notification with the toggled session names and a Stop action (= all toggles off). Starts from the
+   drawer toggle; `BOOT_COMPLETED` restart deferred until the user asks. Audio focus: transient
+   may-duck. Headphone-only routing: NOT in v1 (user to decide after first use).
+6. **Ordering/backlog v1:** everything appended in order (`flush=false`), one voice. Preemption of
+   narration by questions and backlog compression are deferred until the first pocket test shows
+   they are needed.
+7. Build order: (a) Kokoro route + bind + seeded provider — testable immediately with the chat
+   read-aloud button; (b) classifier + poller with unit tests on captured frames; (c) service +
+   toggles + notification; (d) phone test outside, then decide on preemption/headphone gating.
+
+## 2026-11-09 — tmux read-aloud: source corrected (user decisions, same day)
+
+Supersedes decisions 1, 4 and 5 of the entry above; the rest (voice path, classifier, ordering, build
+order) stands.
+
+- **Why the screen is all there is:** Claude Code 2.1.319 renders with its `tui: "fullscreen"`
+  renderer (feature-gated default): alt screen + *virtualized scrollback inside Claude Code* — it
+  repaints a viewport in place, so tmux history stays at 0 lines and turning `alternate-screen off`
+  in tmux would only smear repaints onto the main grid. The user's swipe-scrolling is Claude Code
+  redrawing its own history (mouse tracking on). Switching to `tui: "default"` (classic main-screen
+  renderer; env `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1`) or `axScreenReader: true` would give tmux
+  and Plenum real scrollback — **kept as the documented fallback**, not done (changes the desktop look,
+  needs Claude restarts). opencode (Bubble Tea) has no such switch.
+- **Transcript tailing rejected again** (user: we worked around the transcript yesterday because its
+  format churns; if we fell back to it now we could have used it from the start). Not an option.
+- **ssh capture-pane poll rejected**: 1.5 s polling loses fast long answers; the phone's emulator
+  already receives every redraw frame.
+- **Headless background attaches rejected** (user). The Remote screen's one live session already
+  survives leaving the screen (verified on the phone 2026-11-09: Plenum's `ssh -tt … tmux new-session -A`
+  kept running while the user was elsewhere). **That live session is the source.** Plenum's chats are
+  NOT a source (tmux sessions were deliberately never mapped to chat bubbles, 2026-11-08). Termux is
+  not a source (0 Termux sessions on the phone; separate process, would need new IPC).
+- **Toggle = speaker icon in the Remote screen's top bar, for the open session.** Switching sessions
+  switches what is read. Two sessions at once = a second attach, later only if asked. State persisted
+  (`RemoteTerminalSettings.readAloud: Boolean`) so reopening the screen keeps reading.
+- **Service** (`RemoteReadAloudService`, type `mediaPlayback`) only keeps the process alive and owns
+  audio with the screen off; it attaches nothing. Stop action in its notification = toggle off.
+- **Frame diff on the live emulator** (text-changed callback, debounced ~400 ms): blocks that are stable
+  across two frames and have something drawn below them are classified and spoken once; dedupe by
+  normalised text plus prefix/suffix match (top-cut blocks, user scroll-back). Known loss: text that
+  appears and leaves within one repaint; streaming makes this rare; fallback = `tui: "default"`.
+- opencode: same code path on its live session; chrome patterns for its box drawing; best effort.

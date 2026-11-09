@@ -6,8 +6,8 @@ package me.rerere.rikkahub.ui.pages.remote
  * The pane is a drawn screen, so this can only ever be approximate (spec: worst case copies a bit extra).
  */
 
-private val PROMPT_LINE = Regex("""^\s*(?:│\s*)?(?:>|❯|›|\$)\s""")
-private val GUTTER = Regex("""^\s*│\s?""")
+internal val PROMPT_LINE = Regex("""^\s*(?:│\s*)?(?:>|❯|›|\$)\s""")
+internal val GUTTER = Regex("""^\s*│\s?""")
 private val BULLET = Regex("""^⏺\s?""")
 
 /** Segments in transcript order; blank-only segments are dropped; gutters/bullets stripped per line. */

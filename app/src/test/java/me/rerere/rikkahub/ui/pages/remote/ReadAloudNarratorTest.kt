@@ -1,0 +1,169 @@
+package me.rerere.rikkahub.ui.pages.remote
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/*
+ * Fixtures are copied from a real `tmux capture-pane -p -J -t claude` of 2026-11-09 (Claude Code 2.1.319,
+ * fullscreen renderer, 58-column pane) and from the opencode 2.2.5 pane. See scope.md "tmux read-aloud".
+ */
+
+private const val PARA_1 = "● Let me look at scope.md's current style and the\n  internals the plan has to fit, then write the entry."
+private const val PARA_1_SPOKEN = "Let me look at scope.md's current style and the internals the plan has to fit, then write the entry."
+private const val PARA_2 = "● Plenum's TTS player handles PCM and WAV natively through\n  ExoPlayer, so Kokoro can serve WAV directly. A few more\n  live checks, then I write scope.md."
+private const val PARA_2_SPOKEN = "Plenum's TTS player handles PCM and WAV natively through ExoPlayer, so Kokoro can serve WAV directly. A few more live checks, then I write scope.md."
+private const val TOOL_BLOCK = "● Gather TTS controller wiring, drawer rows, DI, settings,\n  flavor checks, FGS template and a full Claude pane\n  frame\n  ⎿  \$ cd ~/builds/android/rikkahub/rikkahub && echo \"===\n     mp3 encoders:\"; ffmpeg -hide_banner -encoders\n     2>/dev/null | rg -i 'mp3|shine' | head -3; echo \"===…"
+private const val TOOL_SPOKEN = "Gather TTS controller wiring, drawer rows, DI, settings, flavor checks, FGS template and a full Claude pane frame"
+private const val RESULT_ONLY = "  ⎿  \$ systemctl --user restart kokoro-tts && sleep 8\n     echo \"--- listeners:\" && ss -ltnp | rg 8774"
+private const val RAN_SUMMARY = "  Ran 6 shell commands"
+private const val SPINNER = "✢ Transmuting… (3m 46s · ↓ 12.4k tokens)"
+private const val SPINNER_2 = "· Transmuting… (2m 33s · ↓ 8.0k tokens)"
+private const val DONE_LINE = "✻ Worked for 1m 5s · done 4:18 PM"
+private const val USER_ECHO = "❯ Yeah let's go for it 🔥"
+private const val CHROME = "──────────────────────────────────────────────────────────\n❯ \n──────────────────────────────────────────────────────────\n  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc t…"
+private const val APPROVAL = " Do you want to run this command?\n ❯ 1. Yes\n   2. Yes, and don't ask again for this session\n   3. No"
+
+private fun frame(vararg parts: String) = parts.joinToString("\n\n")
+
+class ReadAloudNarratorTest {
+    private fun claude() = ReadAloudNarrator(TuiFlavor.CLAUDE)
+
+    /** First frame after toggle-on is only seeded (nothing read back), so tests prime with an idle frame. */
+    private fun primed(): ReadAloudNarrator = claude().also { it.onFrame(frame(USER_ECHO, CHROME)) }
+
+    @Test
+    fun firstFrameIsSeededNotSpoken() {
+        assertEquals(emptyList<String>(), claude().onFrame(frame(USER_ECHO, PARA_1, DONE_LINE, CHROME)))
+    }
+
+    @Test
+    fun narrationParagraphSpokenWhenNextBlockStarts() {
+        val n = primed()
+        assertEquals(emptyList<String>(), n.onFrame(frame(USER_ECHO, PARA_1, SPINNER, CHROME)))
+        assertEquals(listOf(PARA_1_SPOKEN), n.onFrame(frame(USER_ECHO, PARA_1, PARA_2, SPINNER, CHROME)))
+    }
+
+    @Test
+    fun streamingParagraphSpokenOnceWhenNextBlockStarts() {
+        val n = primed()
+        val growing = listOf(
+            "● Plenum's TTS player handles",
+            "● Plenum's TTS player handles PCM and WAV natively through\n  ExoPlayer, so Kokoro",
+            PARA_2,
+        )
+        growing.forEach { assertEquals(emptyList<String>(), n.onFrame(frame(USER_ECHO, it, SPINNER, CHROME))) }
+        assertEquals(listOf(PARA_2_SPOKEN), n.onFrame(frame(USER_ECHO, PARA_2, TOOL_BLOCK, SPINNER, CHROME)).filter { it == PARA_2_SPOKEN })
+        assertEquals(emptyList<String>(), n.onFrame(frame(USER_ECHO, PARA_2, TOOL_BLOCK, SPINNER, CHROME)).filter { it == PARA_2_SPOKEN })
+    }
+
+    @Test
+    fun toolBlockSpeaksDescriptionOnly() {
+        val n = primed()
+        n.onFrame(frame(USER_ECHO, TOOL_BLOCK, SPINNER, CHROME))
+        val out = n.onFrame(frame(USER_ECHO, TOOL_BLOCK, SPINNER, CHROME))
+        assertEquals(listOf(TOOL_SPOKEN), out)
+        assertFalse(out.any { it.contains("cd ~/builds") })
+    }
+
+    @Test
+    fun resultLinesAndSummariesNeverSpoken() {
+        val n = primed()
+        val f = frame(RESULT_ONLY, RAN_SUMMARY, SPINNER_2, CHROME)
+        n.onFrame(f)
+        assertEquals(emptyList<String>(), n.onFrame(f))
+    }
+
+    @Test
+    fun spinnerStatusChromeAndEchoNeverSpoken() {
+        val n = primed()
+        val f = frame(USER_ECHO, SPINNER, CHROME)
+        n.onFrame(f)
+        assertEquals(emptyList<String>(), n.onFrame(f))
+    }
+
+    @Test
+    fun lastParagraphSpokenWhenSpinnerGone() {
+        val n = primed()
+        assertEquals(emptyList<String>(), n.onFrame(frame(USER_ECHO, PARA_1, SPINNER, CHROME)))
+        assertEquals(listOf(PARA_1_SPOKEN, "Done"), n.onFrame(frame(USER_ECHO, PARA_1, DONE_LINE, CHROME)))
+    }
+
+    @Test
+    fun doneOnlyOnce() {
+        val n = primed()
+        n.onFrame(frame(USER_ECHO, PARA_1, SPINNER, CHROME))
+        n.onFrame(frame(USER_ECHO, PARA_1, DONE_LINE, CHROME))
+        assertEquals(emptyList<String>(), n.onFrame(frame(USER_ECHO, PARA_1, DONE_LINE, CHROME)))
+    }
+
+    @Test
+    fun identicalFrameEmitsNothing() {
+        val n = primed()
+        val f = frame(USER_ECHO, PARA_1, PARA_2, DONE_LINE, CHROME)
+        n.onFrame(f)
+        n.onFrame(f)
+        assertEquals(emptyList<String>(), n.onFrame(f))
+    }
+
+    @Test
+    fun scrollBackRepeatsNothing() {
+        val n = primed()
+        n.onFrame(frame(USER_ECHO, PARA_1, PARA_2, DONE_LINE, CHROME))
+        n.onFrame(frame(USER_ECHO, PARA_1, PARA_2, DONE_LINE, CHROME))
+        // user swipes up: the same blocks appear shifted, the done line scrolled off the bottom
+        val scrolled = frame(RESULT_ONLY, USER_ECHO, PARA_1, PARA_2)
+        n.onFrame(scrolled)
+        assertEquals(emptyList<String>(), n.onFrame(scrolled))
+    }
+
+    @Test
+    fun topCutBlockNotRespoken() {
+        val n = primed()
+        n.onFrame(frame(USER_ECHO, PARA_2, DONE_LINE, CHROME))
+        n.onFrame(frame(USER_ECHO, PARA_2, DONE_LINE, CHROME))
+        val cut = frame("  ExoPlayer, so Kokoro can serve WAV directly. A few more\n  live checks, then I write scope.md.", DONE_LINE, CHROME)
+        n.onFrame(cut)
+        assertEquals(emptyList<String>(), n.onFrame(cut))
+    }
+
+    @Test
+    fun approvalPromptSpokenInFull() {
+        val n = primed()
+        val f = frame(USER_ECHO, TOOL_BLOCK, APPROVAL, CHROME)
+        n.onFrame(f)
+        val out = n.onFrame(f)
+        val ask = out.single { it.contains("Do you want to run this command") }
+        assertTrue(ask, ask.contains("1. Yes") && ask.contains("3. No"))
+        assertFalse(ask.contains("❯"))
+    }
+
+    @Test
+    fun opencodeGutterStrippedAndFooterSkipped() {
+        val n = ReadAloudNarrator(TuiFlavor.OPENCODE)
+        n.onFrame("│ > what time is it\n│\n  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀\n  ~/homelab                         132.1K (13%) · \$0.04\n\n ✓ Server  ○ UI  Theme  Tools  Experiments")
+        val f = "│ > what time is it\n│\n│ It is 03:58.\n│\n  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀\n  ~/homelab                         132.1K (13%) · \$0.04\n\n ✓ Server  ○ UI  Theme  Tools  Experiments"
+        n.onFrame(f)
+        assertEquals(listOf("It is 03:58."), n.onFrame(f))
+    }
+
+    @Test
+    fun flavorFromSessionName() {
+        assertEquals(TuiFlavor.CLAUDE, tuiFlavorFor("claude"))
+        assertEquals(TuiFlavor.CLAUDE, tuiFlavorFor("claude-2"))
+        assertEquals(TuiFlavor.OPENCODE, tuiFlavorFor("opencode"))
+        assertEquals(TuiFlavor.GENERIC, tuiFlavorFor("lab"))
+        assertEquals(TuiFlavor.GENERIC, tuiFlavorFor(null))
+    }
+
+    @Test
+    fun resetForgetsEverything() {
+        val n = primed()
+        n.onFrame(frame(USER_ECHO, PARA_1, DONE_LINE, CHROME))
+        n.onFrame(frame(USER_ECHO, PARA_1, DONE_LINE, CHROME))
+        n.reset()
+        n.onFrame(frame(USER_ECHO, PARA_1, DONE_LINE, CHROME))   // seeds again
+        assertEquals(emptyList<String>(), n.onFrame(frame(USER_ECHO, PARA_1, DONE_LINE, CHROME)))
+    }
+}

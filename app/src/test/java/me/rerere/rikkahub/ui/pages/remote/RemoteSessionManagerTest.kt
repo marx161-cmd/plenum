@@ -4,6 +4,10 @@ import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 import com.termux.terminal.TerminalTransport
 import me.rerere.rikkahub.data.datastore.RemoteTerminalSettings
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
@@ -34,9 +38,9 @@ private class FakeTransport : TerminalTransport {
     override fun close() { runCatching { inWriter.close() }; done.countDown() }
 }
 
-/** Headless client for the JVM tests (the real one needs an Android Context for the clipboard). */
-private class NoopClient : TerminalSessionClient {
-    override fun onTextChanged(changedSession: TerminalSession) = Unit
+/** Headless client for the JVM tests (the real one needs an Android Context for the clipboard); [tick] = the manager's screen-changed hook. */
+private class NoopClient(private val tick: (TerminalSession) -> Unit = {}) : TerminalSessionClient {
+    override fun onTextChanged(changedSession: TerminalSession) = tick(changedSession)
     override fun onTitleChanged(changedSession: TerminalSession) = Unit
     override fun onSessionFinished(finishedSession: TerminalSession) = Unit
     override fun onCopyTextToClipboard(session: TerminalSession, text: String) = Unit
@@ -60,7 +64,7 @@ class RemoteSessionManagerTest {
     private val manager = RemoteSessionManager(
         settings = { settings },
         transportFactory = { _, _ -> FakeTransport().also { transports += it } },
-        clientFactory = { NoopClient() },
+        clientFactory = { tick -> NoopClient(tick) },
     )
 
     @Test
@@ -91,5 +95,34 @@ class RemoteSessionManagerTest {
         assertNull(manager.state.value.session)
         assertNull(manager.state.value.sessionName)
         assertTrue(transports.single().killed)
+    }
+
+    // --- tmux read-aloud (scope.md 2026-11-09): the live session publishes a tick per redraw ---
+
+    @Test
+    fun onTextChangedEmitsScreenChanged() = runTest {
+        manager.open("claude")
+        val got = async { manager.screenChanged.first() }
+        manager.state.value.client!!.onTextChanged(manager.state.value.session!!)
+        got.await()
+    }
+
+    @Test
+    fun screenChangedFollowsReconnect() = runTest {
+        manager.open("claude")
+        val oldClient = manager.state.value.client!!
+        val oldSession = manager.state.value.session!!
+        manager.reconnect()
+        oldClient.onTextChanged(oldSession)
+        assertNull(withTimeoutOrNull(200) { manager.screenChanged.first() })
+        val got = async { manager.screenChanged.first() }
+        manager.state.value.client!!.onTextChanged(manager.state.value.session!!)
+        got.await()
+    }
+
+    @Test
+    fun currentScreenTextNullBeforeEmulator() {
+        manager.open("claude")
+        assertNull(manager.currentScreenText())
     }
 }

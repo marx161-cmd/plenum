@@ -5,8 +5,12 @@ import com.termux.terminal.LocalPtyTransport
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 import com.termux.terminal.TerminalTransport
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import me.rerere.rikkahub.data.datastore.RemoteTerminalSettings
@@ -32,16 +36,27 @@ class RemoteSessionManager(
     private val transportFactory: (args: List<String>, env: Array<String>) -> TerminalTransport = { args, env ->
         LocalPtyTransport(RemoteCommands.SSH, TermuxEnvironment().home, args.toTypedArray(), env)
     },
-    private val clientFactory: () -> TerminalSessionClient = {
+    private val clientFactory: (onTextChanged: (TerminalSession) -> Unit) -> TerminalSessionClient = { onTextChanged ->
         AppTerminalSessionClient(
             context = requireNotNull(appContext) { "RemoteSessionManager needs a Context for the default client" },
             onTitleUpdated = {},
             onFinished = {},
+            onTextChanged = onTextChanged,
         )
     },
 ) {
     private val _state = MutableStateFlow(RemoteState())
     val state: StateFlow<RemoteState> = _state.asStateFlow()
+
+    /**
+     * One tick per redraw of the CURRENT session (ticks from a replaced/dead session are dropped). Read-aloud
+     * debounces this and reads [currentScreenText]. replay = 1 so a listener that starts late reads the screen once.
+     */
+    private val _screenChanged = MutableSharedFlow<Unit>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val screenChanged: SharedFlow<Unit> = _screenChanged.asSharedFlow()
+
+    /** The visible screen (the TUIs run on the alternate screen, so there is no local scrollback); null before the emulator exists. */
+    fun currentScreenText(): String? = _state.value.session?.emulator?.screen?.transcriptText
 
     /** A content Uri the share sheet handed over; the Remote screen uploads it once a session is attached. */
     val pendingUpload = MutableStateFlow<android.net.Uri?>(null)
@@ -51,7 +66,7 @@ class RemoteSessionManager(
         val current = _state.value
         if (current.sessionName == sessionName && current.session != null && !current.finished) return
         current.session?.finishIfRunning()
-        val client = clientFactory()
+        val client = clientFactory { changed -> if (_state.value.session === changed) _screenChanged.tryEmit(Unit) }
         val transport = watchExit(transportFactory(RemoteCommands.attachArgs(settings(), sessionName), RemoteCommands.childEnv()), client)
         val session = TerminalSession(transport, TRANSCRIPT_ROWS, client).apply { mSessionName = sessionName }
         _state.value = RemoteState(sessionName = sessionName, session = session, client = client)

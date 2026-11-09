@@ -24,11 +24,14 @@ class AppTerminalSessionClient(
     private val context: Context,
     private val onTitleUpdated: (String?) -> Unit,
     private val onFinished: () -> Unit,
+    /** Every redraw of the session (Remote read-aloud listens here, 2026-11-09); the view is updated first. */
+    private val onTextChanged: (TerminalSession) -> Unit = {},
 ) : TerminalSessionClient {
     var terminalView: TerminalView? = null
 
     override fun onTextChanged(changedSession: TerminalSession) {
         terminalView?.onScreenUpdated()
+        onTextChanged.invoke(changedSession)
     }
 
     override fun onTitleChanged(changedSession: TerminalSession) {

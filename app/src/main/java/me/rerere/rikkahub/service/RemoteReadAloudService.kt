@@ -15,11 +15,18 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -28,20 +35,25 @@ import kotlinx.coroutines.launch
 import me.rerere.rikkahub.CHAT_LIVE_UPDATE_NOTIFICATION_CHANNEL_ID
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.SettingsStore
-import me.rerere.rikkahub.ui.pages.remote.ReadAloudEngine
+import me.rerere.rikkahub.ui.pages.remote.ClipKind
+import me.rerere.rikkahub.ui.pages.remote.RemoteCommands
+import me.rerere.rikkahub.ui.pages.remote.VoiceClip
+import me.rerere.rikkahub.ui.pages.remote.VoiceFeedReader
 import me.rerere.rikkahub.ui.pages.remote.RemoteSessionManager
-import me.rerere.tts.controller.TtsController
-import me.rerere.tts.provider.TTSManager
+import me.rerere.tts.controller.AudioPlayer
+import me.rerere.tts.model.AudioFormat
+import me.rerere.tts.model.TTSResponse
 import org.koin.android.ext.android.inject
 
 private const val TAG = "RemoteReadAloudService"
 
 /**
- * tmux read-aloud (scope.md 2026-11-09). Owns the voice for the Remote screen's live session: a `mediaPlayback`
- * foreground service (NOT dataSync — Android caps that at 6 h/day) so Plenum keeps running and playing with the
- * screen off. It attaches nothing itself: the session lives in [RemoteSessionManager]; this service only
- * listens to its redraw ticks, narrates them through its own [TtsController] (Plenum's selected TTS provider,
- * i.e. comrade's Kokoro) and holds a partial wake lock while speaking. Lifetime = the `readAloud` setting.
+ * tmux read-aloud. Since scope.md 2026-11-11 "comrade speaks, the phone only plays": comrade's
+ * `~/bin/agent-voice-feed <session>` follows the agent's own transcript (Claude Code / opencode), synthesizes every
+ * new step with Kokoro and streams the clips over ONE ssh; this `mediaPlayback` foreground service plays them in
+ * order with the screen off, pauses other media while talking, and holds a wake lock. No fallback: when comrade
+ * reports a stop (unknown format, agent gone) or the connection drops, the reason is spoken, shown in a
+ * notification, and read-aloud turns off. Lifetime = the `readAloud` setting; switching tmux session restarts the feed.
  */
 class RemoteReadAloudService : Service() {
     companion object {
@@ -67,10 +79,10 @@ class RemoteReadAloudService : Service() {
 
     private val manager: RemoteSessionManager by inject()
     private val settingsStore: SettingsStore by inject()
-    private val ttsManager: TTSManager by inject()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var controller: TtsController? = null
+    private var player: AudioPlayer? = null
+    private val speaking = MutableStateFlow(false)
     private var wakeLock: PowerManager.WakeLock? = null
     private var running: Job? = null
 
@@ -78,7 +90,7 @@ class RemoteReadAloudService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        controller = TtsController(this, ttsManager)
+        player = AudioPlayer(this)
         wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "plenum:readaloud")
             .apply { setReferenceCounted(false) }
@@ -96,35 +108,108 @@ class RemoteReadAloudService : Service() {
     }
 
     private suspend fun runUntilToggledOff() {
-        val controller = controller ?: return
-        // provider follows the TTS settings (the plenum flavor seeds comrade's Kokoro and selects it). Set it
-        // synchronously first: the launched collector only runs once this coroutine suspends, and the greeting
-        // below must not hit "No TTS provider selected" (seen in logcat on the first phone test, 2026-11-09).
-        controller.setProvider(settingsStore.settingsFlow.value.selectedTtsProvider())
-        launchIn { settingsStore.settingsFlow.map { it.selectedTtsProvider() }.distinctUntilChanged().collect { controller.setProvider(it) } }
-        launchIn { controller.isSpeaking.collect { speaking -> if (speaking) wakeLock?.acquire(WAKE_LOCK_MAX_MS) else wakeLock?.release() } }
+        launchIn { speaking.collect { on -> if (on) wakeLock?.acquire(WAKE_LOCK_MAX_MS) else wakeLock?.release() } }
         // other media (Spotify, YouTube, …) pauses while the voice talks and resumes after it (scope.md 2026-11-11).
         // NOT audio focus: the user's phone ignores focus on purpose (voices over music when the volume is in reach);
-        // only this pocket read-aloud pauses players, through their media sessions. Held across a run of sentences.
+        // only this pocket read-aloud pauses players, through their media sessions. Held across a run of clips.
         launchIn {
-            controller.isSpeaking.collectLatest { speaking ->
-                if (speaking) pauseOtherMedia() else { delay(MEDIA_RESUME_GRACE_MS); resumeOtherMedia() }
+            speaking.collectLatest { on ->
+                if (on) pauseOtherMedia() else { delay(MEDIA_RESUME_GRACE_MS); resumeOtherMedia() }
             }
         }
-        launchIn { controller.error.collect { if (it != null) Log.w(TAG, "TTS: $it") } }
-        launchIn { manager.state.map { it.sessionName }.distinctUntilChanged().collect { updateNotification(it) } }
         launchIn {
-            ReadAloudEngine(
-                ticks = manager.screenChanged,
-                screenText = manager::currentScreenText,
-                sessionName = { manager.state.value.sessionName },
-                speak = { controller.speak(it, flush = false) },
-            ).run()
+            manager.state.map { it.sessionName }.distinctUntilChanged().collectLatest { name ->
+                updateNotification(name)
+                if (name != null) followFeed(name)
+            }
         }
-        controller.speak(getString(R.string.remote_read_aloud_started, manager.state.value.sessionName ?: ""), flush = true)
         settingsStore.settingsFlow.map { it.remoteTerminal.readAloud }.distinctUntilChanged().collectLatest { on ->
             if (!on) stopSelf()
         }
+    }
+
+    /** Runs comrade's feed for [session] and plays its clips until it ends; returns only when cancelled or stopped. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun followFeed(session: String): Unit = coroutineScope {
+        val process = withContext(Dispatchers.IO) {
+            runCatching {
+                val builder = ProcessBuilder(listOf(RemoteCommands.SSH) + RemoteCommands.voiceFeedArgs(settingsStore.settingsFlow.value.remoteTerminal, session))
+                builder.environment().clear()
+                RemoteCommands.childEnv().forEach { kv -> kv.split("=", limit = 2).let { (k, v) -> builder.environment()[k] = v } }
+                builder.start()   // stdin stays open: comrade's feed exits when it sees EOF there (ssh gone)
+            }.getOrNull()
+        }
+        if (process == null) {
+            endReadAloud(getString(R.string.remote_read_aloud_cannot_start))
+            return@coroutineScope
+        }
+        val stderr = StringBuffer()
+        launch(Dispatchers.IO) {
+            runCatching { process.errorStream.bufferedReader().forEachLine { if (stderr.length < 4_000) stderr.append(it).append('\n') } }
+        }
+        val clips = Channel<VoiceClip>(Channel.UNLIMITED)
+        launch(Dispatchers.IO) {
+            var lost: VoiceClip? = null
+            val end: VoiceClip? = try {
+                val reader = VoiceFeedReader(process.inputStream)
+                var stop: VoiceClip? = null
+                while (stop == null) {
+                    val clip = reader.next() ?: break
+                    when (clip.kind) {
+                        ClipKind.LOST -> lost = clip
+                        ClipKind.SAY -> clips.send(clip)
+                        ClipKind.STOP -> stop = clip
+                    }
+                }
+                stop
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "feed read failed", e)
+                null
+            }
+            // comrade's own stop clip, or the connection dropped: comrade's pre-made "connection lost" clip
+            val reason = stderr.lineSequence().lastOrNull { it.isNotBlank() }
+            clips.send(end ?: VoiceClip(ClipKind.LOST, listOfNotNull(lost?.text ?: getString(R.string.remote_read_aloud_lost), reason).joinToString("\n"), lost?.audio ?: ByteArray(0)))
+            clips.close()
+        }
+        try {
+            for (clip in clips) {
+                speaking.value = true
+                if (clip.audio.isNotEmpty()) {
+                    runCatching { player?.play(TTSResponse(clip.audio, AudioFormat.MP3)) }
+                        .onFailure { if (it is CancellationException) throw it; Log.w(TAG, "clip playback failed", it) }
+                }
+                if (clip.kind != ClipKind.SAY) {
+                    endReadAloud(clip.text)
+                    break
+                }
+                if (clips.isEmpty) speaking.value = false
+            }
+        } finally {
+            speaking.value = false
+            process.destroy()
+            coroutineContext.cancelChildren()
+        }
+    }
+
+    /** No fallback (scope.md 2026-11-11): say why in a notification and turn read-aloud off. */
+    private fun endReadAloud(reason: String) {
+        Log.w(TAG, "read-aloud ended: $reason")
+        runCatching {
+            ContextCompat.getSystemService(this, android.app.NotificationManager::class.java)?.notify(
+                NOTIFICATION_ID + 2,
+                NotificationCompat.Builder(this, CHAT_LIVE_UPDATE_NOTIFICATION_CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_stat_rikkahub)
+                    .setContentTitle(getString(R.string.remote_read_aloud_stopped))
+                    .setContentText(reason)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(reason))
+                    .setContentIntent(launchPendingIntent())
+                    .setAutoCancel(true)
+                    .build(),
+            )
+        }
+        scope.launch { settingsStore.update { it.copy(remoteTerminal = it.remoteTerminal.copy(readAloud = false)) } }
     }
 
     private fun launchIn(block: suspend () -> Unit) { scope.launch { block() } }
@@ -150,9 +235,6 @@ class RemoteReadAloudService : Service() {
         }
         pausedByUs.clear()
     }
-
-    private fun me.rerere.rikkahub.data.datastore.Settings.selectedTtsProvider() =
-        ttsProviders.firstOrNull { it.id == selectedTTSProviderId }
 
     private fun enterForeground(): Boolean = try {
         val notification = buildNotification(manager.state.value.sessionName)
@@ -197,8 +279,8 @@ class RemoteReadAloudService : Service() {
     override fun onDestroy() {
         scope.cancel()
         resumeOtherMedia()
-        runCatching { controller?.dispose() }
-        controller = null
+        runCatching { player?.release() }
+        player = null
         runCatching { wakeLock?.release() }
         wakeLock = null
         super.onDestroy()

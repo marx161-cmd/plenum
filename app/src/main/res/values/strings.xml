@@ -1264,6 +1264,9 @@
   <string name="remote_read_aloud_reading">Reading %s aloud</string>
   <string name="remote_read_aloud_stop">Stop</string>
   <string name="remote_read_aloud_started">Reading %s</string>
+  <string name="remote_read_aloud_stopped">Read-aloud stopped</string>
+  <string name="remote_read_aloud_lost">Read-aloud stopped. Connection to comrade lost.</string>
+  <string name="remote_read_aloud_cannot_start">Read-aloud could not start ssh to comrade.</string>
   <string name="share_send_to_comrade">Send to comrade terminal</string>
   <string name="share_send_to_comrade_desc">scp into ~/drop on comrade and type the path into the attached session</string>
   <string name="extensions_page_workspace">Workspace</string>

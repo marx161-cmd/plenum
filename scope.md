@@ -404,3 +404,70 @@ order) stands.
   → `RemoteReadAloudService` pauses every *playing* media session (MediaSessionManager, MEDIA_CONTENT_CONTROL, held
   by Plenum as UID system; declared in the plenum flavor manifest) when speech starts and resumes exactly those
   (if still paused) 1.5 s after the last sentence. Chat read-aloud unchanged.
+
+## 2026-11-11 — read-aloud source = agent transcripts (replaces the screen narrator) — DRAFT, awaiting user OK
+
+**Why:** the screen narrator can only read what is drawn. Claude Code paints whole paragraphs at once, so any reply
+taller than the visible rows (keyboard up ≈ 15 rows) loses its top — user lost the start of a reply on 2026-11-11.
+The 2026-11-09 rejection of transcripts ("the format churns") was **measured** on 2026-11-11 and did not hold:
+Claude Code, 11 versions 2.1.284..2.1.321 — core reading fields identical in every version; opencode, ~45 versions
+since 2026-03 — one storage break (2.0.29, 2026-10-14), text/tool-name fields unchanged since. User then chose
+transcripts for both tools, with no fallback.
+
+**Shape (user: "we already have the plumbing … just make it arrive the same way"):**
+- Only the *source of the text* changes. Everything downstream stays as shipped: `RemoteReadAloudService`
+  (mediaPlayback FGS, wake lock, notification + Stop), its `TtsController` → comrade Kokoro, the media-session pause,
+  the speaker toggle in the Remote top bar, "read the OPEN tmux session".
+- **comrade:** one script, `~/bin/agent-say-feed <tmux-session>`, prints one utterance per line on stdout while it
+  runs. It finds the agent in that tmux pane (pane pid → `claude` / `opencode` process → its working folder), follows
+  the newest transcript there (new file after `/clear` is picked up), and emits only what is NEW after it started
+  (nothing read back on toggle-on).
+  - Claude: `~/.claude/projects/<cwd>/<session>.jsonl`, main thread only (`isSidechain` false, no subagent files).
+  - opencode: `~/.local/share/opencode/opencode.db` read-only, `session_message` of the newest session for that folder.
+- **Spoken:** the agent's text, a short line per tool call (its description / name + target, never input bodies or
+  output), menu questions (Claude AskUserQuestion), and "Done" at turn end. **Never:** the user's own messages,
+  thinking/reasoning, tool output.
+- **Each record is spoken exactly once** (keyed by its id), so scrolling, screen size and the keyboard no longer matter.
+- **Plenum:** the service runs `ssh … agent-say-feed <session>` (same Termux ssh as the Remote terminal) and passes
+  each line to the existing `controller.speak(…, flush = false)`. Switching sessions restarts the feed.
+- **No fallback — fail loudly** (user: "rather have it fail, that way we know we need to fix it"). Unknown record
+  shape, transcript not found, or the feed/ssh dying → the voice says why ("Read-aloud stopped: transcript format
+  changed" / "…connection lost"), the notification says the same, read-aloud turns off.
+- **Removed:** `ReadAloudNarrator` (screen diff), its tests and the `screenChanged` hook's read-aloud use.
+- **Accepted loss:** plain "allow this command?" permission prompts exist only on screen and are not read (user runs
+  with permissions bypassed). Text arrives when the agent writes the record — same moment it appears on screen.
+
+## 2026-11-11 — REVISION of the entry above: comrade speaks, the phone only plays — DRAFT, awaiting user OK
+
+User: "Can't we just make Kokoro read out loud the text from the transcript on my computer already and send that to the
+phone the same way it would answer when we send text from the phone?" → yes. **The text never leaves comrade.**
+Supersedes the "Plenum passes each line to `controller.speak`" part of the entry above; the rest stands
+(transcript sources, what is spoken, exactly-once, no fallback, screen narrator removed).
+
+- **comrade:** `~/bin/agent-voice-feed <tmux-session>` = transcript follower + `textclean` + Kokoro in one process; it
+  writes **audio** to stdout as length-prefixed clips (one per utterance, same encoding Kokoro already returns), in order.
+- **Plenum:** `RemoteReadAloudService` opens `ssh … agent-voice-feed <session>` (one stream, same Termux ssh as the
+  Remote terminal) and plays each clip with the existing `AudioPlayer`, one after another. Media-session pause, wake
+  lock, notification + Stop and the speaker toggle stay as shipped. The phone's TTS provider setting is not involved.
+- **Failure, no fallback:** comrade-side errors (transcript not found, unknown record shape, Kokoro down) are spoken
+  by comrade as the last clip ("Read-aloud stopped: …") before the feed exits. If the connection itself dies the phone
+  plays a "connection lost" clip that the feed sends once at start (so it's still Kokoro's voice), shows it in the
+  notification, and turns read-aloud off.
+
+## 2026-11-11 — IDEA (user, not designed yet): headphone play/pause = voice reply into tmux
+
+User: hijack the headphones' play/pause to start a Whisper dictation (dictate-piece, 30 s pieces — "runs just perfectly")
+whose text is typed into the open tmux window and sent; "i dont use headphone play pause much anyways". Pairs with the
+transcript read-aloud (hands-free while working at the shelves). To settle before building: media-button routing (Android
+gives it to the most recent media session — Spotify may win), mic choice (BT headset SCO vs phone mic), confirmation
+(sound / Kokoro "recording" / "sent"), approval-prompt safety (never let a dictated Enter confirm a menu). Next after the
+transcript read-aloud ships.
+
+## 2026-11-11 23:45 — transcript read-aloud SHIPPED + user-verified ("Perfect! Works like a charm")
+
+Built as in the two entries above. comrade: `~/bin/agent-voice-feed` → `~/kokoro-tts/agent_voice_feed.py` (+14 tests);
+phone: `VoiceFeed.kt` reader + `RemoteReadAloudService` plays the clips; `ReadAloudNarrator`/`ReadAloudEngine` deleted.
+Found while building: since Claude Code 2.1.300 short visible progress notes are stored as `thinking` with record field
+`thinkingDisplay: "updates"` — spoken; empty thinking / "omitted" silent; unknown display value = stop. Parser run over
+all local data without a false stop (267,797 Claude records, 44,656 opencode messages). Feed exits when its stdin closes
+(phone gone). Long reply with keyboard up heard from the first word on the phone, 23:40.

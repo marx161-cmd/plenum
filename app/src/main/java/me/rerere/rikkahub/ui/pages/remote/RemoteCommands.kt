@@ -37,6 +37,10 @@ object RemoteCommands {
     fun attachArgs(s: RemoteTerminalSettings, session: String): List<String> =
         listOf("-tt") + sshBaseArgs(s) + listOf("--", "tmux -u new-session -A -s ${shQuote(session)}")
 
+    /** tmux read-aloud feed (scope.md 2026-11-11): comrade follows the agent transcript and streams Kokoro clips. */
+    fun voiceFeedArgs(s: RemoteTerminalSettings, session: String): List<String> =
+        sshBaseArgs(s) + listOf("--", "/home/comrade/bin/agent-voice-feed ${shQuote(session)}")
+
     fun listSessionsArgs(s: RemoteTerminalSettings): List<String> =
         sshBaseArgs(s) + listOf("--", "tmux list-sessions -F '#S'")
 

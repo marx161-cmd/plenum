@@ -3,7 +3,9 @@ package me.rerere.rikkahub.ui.pages.remote
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -12,6 +14,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import me.rerere.hugeicons.stroke.Command
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.hooks.readStringPreference
@@ -240,25 +243,12 @@ fun RemotePage(initialSession: String? = null, vm: RemoteVM = koinViewModel()) {
                                     tint = if (settings.readAloud) MaterialTheme.colorScheme.primary else LocalContentColor.current,
                                 )
                             }
-                            IconButton(onClick = { shelfOpen = !shelfOpen }) {
-                                Icon(
-                                    HugeIcons.Command,
-                                    stringResource(R.string.remote_shelf),
-                                    tint = if (shelfOpen) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                                )
-                            }
                             IconButton(onClick = { vm.setComposeBar(!settings.composeBar) }) {
                                 Icon(
                                     HugeIcons.Keyboard,
                                     stringResource(R.string.remote_compose_toggle),
                                     tint = if (settings.composeBar) MaterialTheme.colorScheme.primary else LocalContentColor.current,
                                 )
-                            }
-                            IconButton(onClick = { showSessions = true; vm.refreshSessions() }) {
-                                Icon(HugeIcons.CloudServer, stringResource(R.string.remote_sessions))
-                            }
-                            IconButton(onClick = { showConnection = true }) {
-                                Icon(HugeIcons.Settings03, stringResource(R.string.remote_connection))
                             }
                             if (state.session != null) {
                                 IconButton(onClick = { vm.close() }) {
@@ -280,18 +270,33 @@ fun RemotePage(initialSession: String? = null, vm: RemoteVM = koinViewModel()) {
                         .windowInsetsPadding(WindowInsets.imeAnimationTarget),
                 ) {
                     if (session != null && client != null) {
-                        Column(modifier = Modifier.fillMaxSize()) {
+                        // the compose bar floats over the bottom rows (Claude Code's own input box + tmux status, scope.md
+                        // 2026-11-11) and steps aside while an approval prompt / selection menu is on screen
+                        var menuOnScreen by remember(session) { mutableStateOf(false) }
+                        LaunchedEffect(session) {
+                            vm.screenChanged.collectLatest {
+                                delay(120)
+                                val tail = session.emulator?.screen?.transcriptText?.lines()?.takeLast(16)?.joinToString("\n").orEmpty()
+                                menuOnScreen = looksLikeApprovalPrompt(tail)
+                            }
+                        }
+                        Box(modifier = Modifier.fillMaxSize()) {
                             TerminalPane(
                                 session = session,
                                 client = client,
                                 finished = state.finished,
                                 finishedText = state.exitDescription ?: stringResource(R.string.remote_exited),
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                modifier = Modifier.fillMaxSize(),
                                 modifiers = modifiers,
                                 viewClient = pathTapClient,
                                 extraKeys = { _, _ -> },
                             )
-                            if (settings.composeBar) {
+                            AnimatedVisibility(
+                                visible = settings.composeBar && !menuOnScreen,
+                                enter = slideInVertically { it },
+                                exit = slideOutVertically { it },
+                                modifier = Modifier.align(Alignment.BottomCenter),
+                            ) {
                                 ComposeBar(
                                     enabled = !state.finished,
                                     onSend = { text, enter ->

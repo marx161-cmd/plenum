@@ -369,3 +369,16 @@ order) stands.
 - Open ideas, not asked for: both sessions at once (second attach), preemption of narration by questions, headphone-only
   routing, voice replies via `dictate-piece`.
 - Final build installed 2026-11-09 18:38:40 (3.1.1-plenum, arm64 APK sha256 3205d64a…) via `blazer-sysapp-update`; still vc194, same OTA trap as before.
+
+## 2026-11-11 — Remote screen polish: compose bar over the tmux input, slimmer top bar (user, screenshot 22:12)
+
+- **Compose bar overlays the bottom of the terminal** instead of sitting below it (user: "be on top of the tmux
+  text box so I dont have this huge unused space above it"). The terminal keeps the full height; the bar covers
+  Claude Code's own input box / mode line / tmux status row.
+- **Safety addition (mine, flagged to the user):** while an approval prompt or selection menu is on the screen
+  (`looksLikeApprovalPrompt` on the screen tail, now also matching "Enter to select"), the bar hides so the menu
+  is never covered; it comes back when the menu is gone.
+- **Top bar = read-aloud, compose-bar toggle, X only.** Removed: shelf (⌘ — the right-edge swipe still opens it),
+  sessions (cloud — the drawer lists the sessions), connection settings (gear — user: not needed). Reason: the
+  read-aloud button sat under the camera cutout and the cutout tap opens Termux (Guake overlay).
+- Open from the same report: tapping printed paths does nothing yet; read-aloud flaky — both still to diagnose.

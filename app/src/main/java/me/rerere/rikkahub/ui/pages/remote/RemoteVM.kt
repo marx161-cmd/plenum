@@ -30,6 +30,9 @@ class RemoteVM(
 ) : ViewModel() {
     val state: StateFlow<RemoteState> = manager.state
 
+    /** One tick per terminal redraw of the open session. */
+    val screenChanged = manager.screenChanged
+
     val settings: StateFlow<RemoteTerminalSettings> = settingsStore.settingsFlow
         .map { it.remoteTerminal }
         .stateIn(viewModelScope, SharingStarted.Eagerly, settingsStore.settingsFlow.value.remoteTerminal)

@@ -201,4 +201,56 @@ class ReadAloudNarratorTest {
         n.onFrame(f)
         assertEquals(listOf("Let me look"), n.onFrame(f).filter { it != "Done" })
     }
+
+    // ---- 2026-11-11 regressions, fixtures from real 58-column frames of this session ----
+
+    private val wrappedEcho = "❯ Okay, the tap test did work now. That's great. Maybe it\n  was just... ...some weird bug or something. Yeah, for\n  the read aloud, it's super flaky at the moment."
+    private val nbspInputBox = "──────────────────────────────────────────────────────────\n❯\u00A0Press up to edit queued messages\n──────────────────────────────────────────────────────────\n  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc t…\n[claude] 0:bash* \"✳ Plenum sharing and read aloud\" 22:44 11-Nov-26"
+    private val queuedEcho = "❯ Audio focus doesn't stop stuff on my phone. That's\n  intentional. So I can have stuff read over music\n  ctrl+x ctrl+s to send now"
+    private val groupedTool = "  Starting 15-minute pane frame recorder in background\n  ⎿  \$ mkdir -p /tmp/claude-1000/-home-comrade-homelab/152\n     457bc-790f-4826-b29e-9758a6ea01a1/scratchpad/frames\n     && cd /tmp/claude-1000 && cat"
+    private fun timedTool(sec: Int) = "● Adding frame replay diagnostic test · ${sec}s\n  ⎿  \$ S=/tmp/claude-1000/x; cd ~ &&\n     READALOUD_FRAMES=\$S/frames (${sec}s)"
+
+    @Test
+    fun wrappedUserMessageNeverSpoken() {
+        val n = primed()
+        val f = frame(wrappedEcho, PARA_1, SPINNER, CHROME)
+        n.onFrame(f)
+        assertEquals(emptyList<String>(), n.onFrame(f))
+        // its top-cut tail (prompt line scrolled off) stays quiet too
+        val tail = "  was just... ...some weird bug or something. Yeah, for\n  the read aloud, it's super flaky at the moment."
+        n.onFrame(frame(tail, PARA_1, SPINNER, CHROME))
+        assertEquals(emptyList<String>(), n.onFrame(frame(tail, PARA_1, SPINNER, CHROME)))
+    }
+
+    @Test
+    fun queuedMessageAndNbspInputBoxAndTmuxStatusNeverSpoken() {
+        val n = primed()
+        listOf(21, 22).forEach { m ->
+            val f = frame(queuedEcho, SPINNER, nbspInputBox.replace("22:44", "22:$m"))
+            n.onFrame(f)
+            assertEquals(emptyList<String>(), n.onFrame(f))
+        }
+    }
+
+    @Test
+    fun groupedToolWithoutBulletSpeaksDescriptionOnly() {
+        val n = primed()
+        n.onFrame(frame(groupedTool, SPINNER, CHROME))
+        assertEquals(listOf("Starting 15-minute pane frame recorder in background"), n.onFrame(frame(groupedTool, SPINNER, CHROME)))
+    }
+
+    @Test
+    fun runningToolTimerDoesNotRepeatTheDescription() {
+        val n = primed()
+        val heard = (4..12).flatMap { sec -> List(2) { n.onFrame(frame(timedTool(sec), SPINNER, CHROME)) }.flatten() }
+        assertEquals(listOf("Adding frame replay diagnostic test"), heard)
+    }
+
+    @Test
+    fun toolGroupSummariesNeverSpoken() {
+        val n = primed()
+        val f = frame(PARA_1, "  Listed 1 directory, ran 4 shell commands", "● Running 1 shell command…", "  Read 3 files, searched for 2 patterns", PARA_2, SPINNER, CHROME)
+        n.onFrame(f)
+        assertEquals(listOf(PARA_1_SPOKEN), n.onFrame(f))
+    }
 }

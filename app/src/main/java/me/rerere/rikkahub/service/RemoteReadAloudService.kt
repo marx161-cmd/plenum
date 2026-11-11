@@ -5,6 +5,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -17,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -45,6 +49,8 @@ class RemoteReadAloudService : Service() {
         private const val ACTION_STOP = "me.rerere.rikkahub.action.READ_ALOUD_STOP"
         const val NOTIFICATION_ID = 2006
         private const val WAKE_LOCK_MAX_MS = 10 * 60 * 1000L
+        /** Media stays paused this long after the last sentence, so back-to-back steps do not resume/pause it. */
+        private const val MEDIA_RESUME_GRACE_MS = 1_500L
 
         fun start(context: Context) {
             val intent = Intent(context, RemoteReadAloudService::class.java).setAction(ACTION_START)
@@ -97,6 +103,14 @@ class RemoteReadAloudService : Service() {
         controller.setProvider(settingsStore.settingsFlow.value.selectedTtsProvider())
         launchIn { settingsStore.settingsFlow.map { it.selectedTtsProvider() }.distinctUntilChanged().collect { controller.setProvider(it) } }
         launchIn { controller.isSpeaking.collect { speaking -> if (speaking) wakeLock?.acquire(WAKE_LOCK_MAX_MS) else wakeLock?.release() } }
+        // other media (Spotify, YouTube, …) pauses while the voice talks and resumes after it (scope.md 2026-11-11).
+        // NOT audio focus: the user's phone ignores focus on purpose (voices over music when the volume is in reach);
+        // only this pocket read-aloud pauses players, through their media sessions. Held across a run of sentences.
+        launchIn {
+            controller.isSpeaking.collectLatest { speaking ->
+                if (speaking) pauseOtherMedia() else { delay(MEDIA_RESUME_GRACE_MS); resumeOtherMedia() }
+            }
+        }
         launchIn { controller.error.collect { if (it != null) Log.w(TAG, "TTS: $it") } }
         launchIn { manager.state.map { it.sessionName }.distinctUntilChanged().collect { updateNotification(it) } }
         launchIn {
@@ -114,6 +128,28 @@ class RemoteReadAloudService : Service() {
     }
 
     private fun launchIn(block: suspend () -> Unit) { scope.launch { block() } }
+
+    /** Players this service paused (by session token), resumed when the voice is done. */
+    private val pausedByUs = mutableListOf<MediaController>()
+
+    /** Plenum is platform-signed (UID system) and holds MEDIA_CONTENT_CONTROL, so it sees every app's session. */
+    private fun pauseOtherMedia() {
+        if (pausedByUs.isNotEmpty()) return
+        runCatching {
+            val msm = getSystemService(MEDIA_SESSION_SERVICE) as MediaSessionManager
+            msm.getActiveSessions(null)
+                .filter { it.packageName != packageName && it.playbackState?.state == PlaybackState.STATE_PLAYING }
+                .forEach { it.transportControls.pause(); pausedByUs += it }
+        }.onFailure { Log.w(TAG, "pausing other media failed", it) }
+    }
+
+    private fun resumeOtherMedia() {
+        pausedByUs.forEach { c ->
+            // only resume what is still paused (the user may have stopped or switched it meanwhile)
+            if (c.playbackState?.state == PlaybackState.STATE_PAUSED) runCatching { c.transportControls.play() }
+        }
+        pausedByUs.clear()
+    }
 
     private fun me.rerere.rikkahub.data.datastore.Settings.selectedTtsProvider() =
         ttsProviders.firstOrNull { it.id == selectedTTSProviderId }
@@ -160,6 +196,7 @@ class RemoteReadAloudService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        resumeOtherMedia()
         runCatching { controller?.dispose() }
         controller = null
         runCatching { wakeLock?.release() }

@@ -382,3 +382,25 @@ order) stands.
   sessions (cloud — the drawer lists the sessions), connection settings (gear — user: not needed). Reason: the
   read-aloud button sat under the camera cutout and the cutout tap opens Termux (Guake overlay).
 - Open from the same report: tapping printed paths does nothing yet; read-aloud flaky — both still to diagnose.
+
+## 2026-11-11 — read-aloud reliability + pause other media (user: "super flaky", re-reads, reads my message)
+
+- **Diagnosed on real frames, not guessed:** recorded ~650 changed frames of the `claude` pane (capture-pane every
+  0.4 s + the tmux status row), replayed them through the narrator (`ReadAloudReplayTest`, skipped unless
+  `READALOUD_FRAMES` is set). Causes found:
+  1. user message: only the `❯` line was dropped; its wrapped continuation lines (and the queued-message hint
+     "ctrl+x ctrl+s to send now") were read as narration;
+  2. grouped tool calls without their own `●`: the narrator read the command's wrapped lines under `⎿`;
+  3. running tools: Claude Code ticks a live timer on the description ("· 4s", "· 5s"…); the block key changed every
+     second and the "fresh tool call" rule re-read the description each tick (= "re-reads when you stall");
+  4. Claude Code's input box writes a NO-BREAK SPACE after `❯`, so `\s`-based chrome patterns missed it;
+  5. 2.1.x tool-group summaries ("Listed 1 directory, ran 4 shell commands", "● Running 1 shell command…").
+- **Fixes:** echo = prompt line + continuation up to the next blank line, never spoken and remembered (a top-cut
+  tail stays quiet); NBSP → space before matching; tmux status row + update notice = chrome; timers stripped; any
+  block with `⎿` = tool, description only; stability judged on the spoken text, "fresh" repeat only for approval
+  menus (Ask), not tool descriptions; summary regex widened. 6 new regression tests from the real frames.
+- **Pause other media while the voice talks — NOT via audio focus.** User: the phone ignores audio focus on
+  purpose (voices over music while the volume is in reach); only the pocket read-aloud must pause players.
+  → `RemoteReadAloudService` pauses every *playing* media session (MediaSessionManager, MEDIA_CONTENT_CONTROL, held
+  by Plenum as UID system; declared in the plenum flavor manifest) when speech starts and resumes exactly those
+  (if still paused) 1.5 s after the last sentence. Chat read-aloud unchanged.

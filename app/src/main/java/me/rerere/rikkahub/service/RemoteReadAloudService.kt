@@ -9,7 +9,10 @@ import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.view.KeyEvent
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -21,6 +24,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,6 +41,8 @@ import me.rerere.rikkahub.CHAT_LIVE_UPDATE_NOTIFICATION_CHANNEL_ID
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.ui.pages.remote.ClipKind
+import me.rerere.rikkahub.ui.pages.remote.HeadsetDictation
+import me.rerere.rikkahub.ui.pages.remote.TorchTrigger
 import me.rerere.rikkahub.ui.pages.remote.RemoteCommands
 import me.rerere.rikkahub.ui.pages.remote.VoiceClip
 import me.rerere.rikkahub.ui.pages.remote.VoiceFeedReader
@@ -83,6 +90,21 @@ class RemoteReadAloudService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var player: AudioPlayer? = null
     private val speaking = MutableStateFlow(false)
+    private val torch by lazy { TorchTrigger(this) { onTorch(it) } }
+
+    /** Flashlight = dictation into the read tmux session (scope.md 2026-11-12). */
+    private val dictation by lazy {
+        HeadsetDictation(this, { settingsStore.settingsFlow.value.remoteTerminal }, onAutoStop = { torch.lightOff() }) { result, detail ->
+            val text = when (result) {
+                HeadsetDictation.Result.SENT, HeadsetDictation.Result.CANCELLED -> null
+                HeadsetDictation.Result.EMPTY -> getString(R.string.remote_dictation_empty)
+                HeadsetDictation.Result.MENU_OPEN -> getString(R.string.remote_dictation_menu_open)
+                HeadsetDictation.Result.MIC_UNAVAILABLE -> getString(R.string.remote_dictation_no_mic)
+                HeadsetDictation.Result.FAILED -> getString(R.string.remote_dictation_failed, detail)
+            }
+            text?.let { notifyStop(getString(R.string.remote_dictation_title), it) }
+        }
+    }
     private var wakeLock: PowerManager.WakeLock? = null
     private var running: Job? = null
 
@@ -108,12 +130,18 @@ class RemoteReadAloudService : Service() {
     }
 
     private suspend fun runUntilToggledOff() {
-        launchIn { speaking.collect { on -> if (on) wakeLock?.acquire(WAKE_LOCK_MAX_MS) else wakeLock?.release() } }
+        // flashlight on (long-press power, screen off too) starts a dictation, flashlight off sends it (scope.md 2026-11-12)
+        torch.start(Handler(Looper.getMainLooper()))
+        dictation.unmuteMicrophone()
+        val talking = combine(speaking, dictation.busy) { a, b -> a || b }
+        launchIn { talking.collect { on -> if (on) wakeLock?.acquire(WAKE_LOCK_MAX_MS) else wakeLock?.release() } }
+        // recording with the screen off needs the microphone FGS type on top of mediaPlayback
+        launchIn { dictation.recording.collect { rec -> enterForeground(microphone = rec) } }
         // other media (Spotify, YouTube, …) pauses while the voice talks and resumes after it (scope.md 2026-11-11).
         // NOT audio focus: the user's phone ignores focus on purpose (voices over music when the volume is in reach);
         // only this pocket read-aloud pauses players, through their media sessions. Held across a run of clips.
         launchIn {
-            speaking.collectLatest { on ->
+            talking.collectLatest { on ->
                 if (on) pauseOtherMedia() else { delay(MEDIA_RESUME_GRACE_MS); resumeOtherMedia() }
             }
         }
@@ -175,6 +203,7 @@ class RemoteReadAloudService : Service() {
         }
         try {
             for (clip in clips) {
+                dictation.recording.first { !it }          // never talk over the user's dictation
                 speaking.value = true
                 if (clip.audio.isNotEmpty()) {
                     runCatching { player?.play(TTSResponse(clip.audio, AudioFormat.MP3)) }
@@ -196,12 +225,24 @@ class RemoteReadAloudService : Service() {
     /** No fallback (scope.md 2026-11-11): say why in a notification and turn read-aloud off. */
     private fun endReadAloud(reason: String) {
         Log.w(TAG, "read-aloud ended: $reason")
+        notifyStop(getString(R.string.remote_read_aloud_stopped), reason)
+        scope.launch { settingsStore.update { it.copy(remoteTerminal = it.remoteTerminal.copy(readAloud = false)) } }
+    }
+
+    private fun onTorch(on: Boolean) {
+        val session = manager.state.value.sessionName ?: return
+        val recording = dictation.recording.value
+        if (on && !recording) dictation.toggle(session)       // start
+        if (!on && recording) dictation.toggle(session)       // stop and send
+    }
+
+    private fun notifyStop(title: String, reason: String) {
         runCatching {
             ContextCompat.getSystemService(this, android.app.NotificationManager::class.java)?.notify(
                 NOTIFICATION_ID + 2,
                 NotificationCompat.Builder(this, CHAT_LIVE_UPDATE_NOTIFICATION_CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_stat_rikkahub)
-                    .setContentTitle(getString(R.string.remote_read_aloud_stopped))
+                    .setContentTitle(title)
                     .setContentText(reason)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(reason))
                     .setContentIntent(launchPendingIntent())
@@ -209,7 +250,6 @@ class RemoteReadAloudService : Service() {
                     .build(),
             )
         }
-        scope.launch { settingsStore.update { it.copy(remoteTerminal = it.remoteTerminal.copy(readAloud = false)) } }
     }
 
     private fun launchIn(block: suspend () -> Unit) { scope.launch { block() } }
@@ -223,7 +263,9 @@ class RemoteReadAloudService : Service() {
         runCatching {
             val msm = getSystemService(MEDIA_SESSION_SERVICE) as MediaSessionManager
             msm.getActiveSessions(null)
-                .filter { it.packageName != packageName && it.playbackState?.state == PlaybackState.STATE_PLAYING }
+                // Float player's "comrade" card remote-controls the DESKTOP's player (MPRIS): never pause that one —
+                // only audio playing on the phone (user 2026-11-12)
+                .filter { it.packageName != packageName && it.tag != "comrade" && it.playbackState?.state == PlaybackState.STATE_PLAYING }
                 .forEach { it.transportControls.pause(); pausedByUs += it }
         }.onFailure { Log.w(TAG, "pausing other media failed", it) }
     }
@@ -236,10 +278,12 @@ class RemoteReadAloudService : Service() {
         pausedByUs.clear()
     }
 
-    private fun enterForeground(): Boolean = try {
+    private fun enterForeground(microphone: Boolean = false): Boolean = try {
         val notification = buildNotification(manager.state.value.sessionName)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            val types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or
+                (if (microphone) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, types)
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
@@ -277,6 +321,8 @@ class RemoteReadAloudService : Service() {
     }
 
     override fun onDestroy() {
+        torch.stop()
+        dictation.cancel()
         scope.cancel()
         resumeOtherMedia()
         runCatching { player?.release() }

@@ -1265,6 +1265,11 @@
   <string name="remote_read_aloud_stop">Stop</string>
   <string name="remote_read_aloud_started">Reading %s</string>
   <string name="remote_read_aloud_stopped">Read-aloud stopped</string>
+  <string name="remote_dictation_title">Headphone dictation not sent</string>
+  <string name="remote_dictation_empty">Nothing was recognised.</string>
+  <string name="remote_dictation_menu_open">A menu is open in the session, so nothing was typed. Answer it first.</string>
+  <string name="remote_dictation_no_mic">The microphone could not be opened.</string>
+  <string name="remote_dictation_failed">Sending failed: %s</string>
   <string name="remote_read_aloud_lost">Read-aloud stopped. Connection to comrade lost.</string>
   <string name="remote_read_aloud_cannot_start">Read-aloud could not start ssh to comrade.</string>
   <string name="share_send_to_comrade">Send to comrade terminal</string>

@@ -471,3 +471,54 @@ Found while building: since Claude Code 2.1.300 short visible progress notes are
 `thinkingDisplay: "updates"` — spoken; empty thinking / "omitted" silent; unknown display value = stop. Parser run over
 all local data without a false stop (267,797 Claude records, 44,656 opencode messages). Feed exits when its stdin closes
 (phone gone). Long reply with keyboard up heard from the first word on the phone, 23:40.
+
+## 2026-11-11 — headphone dictation into the tmux session (user-approved design)
+
+User: while the Remote read-aloud runs and the phone is in the pocket, the headphones' play/pause starts a Whisper
+dictation; comrade (AMD box) puts the text into the tmux session and sends it. "I'll never have Claude and opencode
+both read simultaneously" → scoped to the read-aloud session only; normal chat UIs keep the keyboard's dictate button.
+
+- **Active only while `RemoteReadAloudService` runs.** It registers a system media-key listener
+  (`MediaSessionManager.setOnMediaKeyListener`, SET_MEDIA_KEY_LISTENER — Plenum is UID system), so the button reaches
+  Plenum before Spotify & co. Read-aloud off → buttons behave normally.
+- **Press play/pause = start (ping); press again = stop and send (different ping). Double-press (headphones send
+  "next track") = cancel, nothing sent.** (user choice) While not recording, "next" passes through to the player.
+- **No read-back; a "sent" ping** (user choice). Read-aloud clips arriving during a recording wait until it ends;
+  other media stays paused while recording.
+- **Mic:** the Bluetooth headset mic when one is connected (phone mic is muffled in a pocket), else the phone mic.
+- **Audio → comrade in pieces** through the existing `~/bin/dictate-piece <id> <seq>` (Whisper on the AMD box, 30 s
+  pieces as in SpectreBoard). The text never returns to the phone: `~/bin/agent-voice-reply <session> <id>` takes
+  `dictate-piece <id> --full` and types it into the tmux session (`send-keys -l`), then Enter.
+- **Safety:** if the pane shows an approval prompt / selection menu, comrade types nothing and the phone plays an
+  error ping + the voice says "a menu is open". Empty recognition = nothing sent, error ping.
+
+## 2026-11-11 ~23:55 — CHANGE: dictation trigger = long-press volume DOWN (not headphone play/pause)
+
+First phone test of play/pause failed: the headset mic needs Bluetooth call mode (SCO/HFP), and in call mode the
+headphone button is a call-control button, not play/pause — the second press dropped the SCO link (log 23:51:42), the
+stop never reached Plenum, the mic stayed open until Plenum was force-stopped. User: "how about we take sth more robust
+like long pressing vol down?" → `MediaSessionManager.setOnVolumeKeyLongPressListener` (@SystemApi,
+SET_VOLUME_KEY_LONG_PRESS_LISTENER, Plenum = UID system): short presses keep changing the volume, long presses go to
+Plenum, independent of the headphones' mode. **Long-press volume down = start, again = stop and send; long-press
+volume up while recording = cancel.** Only while read-aloud runs. Play/pause hook removed. crDroid's volume-rocker
+track skip is not enabled on the phone (checked), so nothing else claims the long press.
+
+## 2026-11-12 ~00:25 — CHANGE: dictation trigger = the flashlight (long-press power), not volume
+
+Volume long-press cannot work with the screen off: crDroid/AOSP `MediaSessionService` detects a volume long press only
+from key auto-repeat events (`isFirstLongPressKeyEvent`, repeatCount == 1), and with the screen off PhoneWindowManager
+forwards just DOWN/UP — verified on the phone (00:18:25, a 0.96 s hold replayed as a short press) and in
+`frameworks/base/.../media/MediaSessionService.java`. This crDroid tree has no volume-rocker music control either.
+User: "How about we hijack the power button, it turns on flashlight right now so we also get a visual indicator too".
+→ Plenum registers a `CameraManager.TorchCallback` while read-aloud runs (public API, no system hook): **flashlight on =
+start dictation (ping), flashlight off = stop and send (ping)**; the light itself shows that recording is running. The
+3-minute cap also switches the flashlight off. Accepted side effect: using the flashlight for real while read-aloud is
+on starts a recording — harmless when nothing is said (silent pieces are dropped). Volume hook removed. Also turned off
+on the phone for this (user OK, old values in the session notes): ambient tilt/touch/wake gesture, ambient on charge,
+crDroid ambient pulse — otherwise the dozing screen woke on every key.
+
+## 2026-11-12 00:24 — flashlight dictation WORKS on the phone (user: "Seems to work, I heard the blip")
+
+First real message dictated via the flashlight trigger (recording plmwcqx4q74746) arrived verbatim in the claude
+session. Phone mic, no Bluetooth call mode; mic stayed unmuted. Comrade side: `~/bin/agent-voice-reply` (not in git) +
+spoken notices through `agent-voice-feed` (`~/.cache/agent-voice/<session>.notice`).

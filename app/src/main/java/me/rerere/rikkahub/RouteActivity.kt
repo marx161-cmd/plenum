@@ -160,9 +160,23 @@ fun conversationIntent(context: Context, conversationId: String): Intent =
         putExtra(EXTRA_CONVERSATION_ID, conversationId)
     }
 
+/**
+ * Plenum fork 2026-11-12 (live wallpaper background): a window background that REPLACES the pixels (PorterDuff SRC)
+ * instead of blending over them. A translucent window keeps its old buffer where only part of the screen redraws; a
+ * normal (SRC_OVER) dim colour only darkened the previous frame there -> the terminal text piled up on itself.
+ */
+private class ReplaceColorDrawable(private val color: Int) : android.graphics.drawable.Drawable() {
+    override fun draw(canvas: android.graphics.Canvas) = canvas.drawColor(color, android.graphics.PorterDuff.Mode.SRC)
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {}
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+}
+
 class RouteActivity : ComponentActivity() {
     private val okHttpClient by inject<OkHttpClient>()
     private val settingsStore by inject<SettingsStore>()
+    private var themeWindowBg: android.graphics.drawable.Drawable? = null   // Plenum fork: wallpaper background off -> restored
     private val mediaCreationRepository by inject<MediaCreationRepository>()
     private var navStack: MutableList<NavKey>? = null
     private val pendingIntents = ArrayDeque<Intent>()
@@ -281,6 +295,26 @@ class RouteActivity : ComponentActivity() {
     fun AppRoutes() {
         val toastState = rememberToasterState()
         val settings by settingsStore.settingsFlow.collectAsStateWithLifecycle()
+        // Plenum fork (2026-11-12, as Termux's backdrop mode=wallpaper): the current assistant's LIVE WALLPAPER background
+        // -> the window shows the home-screen wallpaper behind it (the chat page draws only a dim scrim)
+        val wallpaperBg = settings.displaySetting.wallpaperBackground
+        val wallpaperShow = settings.displaySetting.wallpaperShow.coerceIn(0f, 1f)
+        LaunchedEffect(wallpaperBg, wallpaperShow) {
+            if (themeWindowBg == null) themeWindowBg = window.decorView.background   // the theme's own, restored on off
+            if (wallpaperBg) {
+                window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)     // (Termux 4f1555b1: an opaque surface hides it)
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+                // the DIM is the window background itself (as Termux 4f1555b1: decorView colour at alpha 1 - dim): the
+                // system repaints it under every frame. A transparent window + an in-app scrim left stale pixels where
+                // only part of the screen redrew (duplicated terminal text, the wallpaper in patches) -- 2026-11-12
+                window.setBackgroundDrawable(ReplaceColorDrawable(
+                    android.graphics.Color.argb(Math.round(255f * (1f - wallpaperShow)), 0, 0, 0)))
+            } else {
+                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+                window.setFormat(android.graphics.PixelFormat.OPAQUE)
+                window.setBackgroundDrawable(themeWindowBg)
+            }
+        }
         val tts = rememberCustomTtsState()
         val asr = rememberCustomAsrState()
         val eventBus = koinInject<AppEventBus>()
@@ -329,7 +363,7 @@ class RouteActivity : ComponentActivity() {
                     modifier = Modifier
                         .fillMaxSize()
                         .semantics { testTagsAsResourceId = true }
-                        .background(MaterialTheme.colorScheme.background)
+                        .background(if (wallpaperBg) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.background)
                 ) {
                     NavDisplay(
                         backStack = backStack,

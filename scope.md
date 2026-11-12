@@ -522,3 +522,30 @@ crDroid ambient pulse — otherwise the dozing screen woke on every key.
 First real message dictated via the flashlight trigger (recording plmwcqx4q74746) arrived verbatim in the claude
 session. Phone mic, no Bluetooth call mode; mic stayed unmuted. Comrade side: `~/bin/agent-voice-reply` (not in git) +
 spoken notices through `agent-voice-feed` (`~/.cache/agent-voice/<session>.notice`).
+
+## 2026-11-12 ~07:35 — LIVE WALLPAPER chat background (user: "add the same transparency patch to Plenum we added to Termux already, so when we do shader work I don't need to switch out all the time")
+Port of Termux's backdrop `mode=wallpaper` (termux-app 4f1555b1) into RikkaHub's own per-assistant background model:
+a new assistant switch "Live Wallpaper Background" (Assistant.useWallpaperBackground, default off; exclusive with the
+gradient / image). On: RouteActivity adds FLAG_SHOW_WALLPAPER + a transparent window background (the theme's drawable is
+restored on off), the root Box and the chat page's base Surface go transparent, Background.kt draws a black scrim at
+1 - backgroundOpacity (the existing opacity slider = how much wallpaper shows; first switch-on sets 0.3, like Termux's
+dim 0.7). Bubbles / top bar / input keep their own surfaces; every other screen keeps its opaque background. Cost: the
+live wallpaper keeps rendering while Plenum is in front (as with Termux).
+- 2026-11-12 ~07:45 — vc195 installed (temporary, sysapp ledger). PACKAGING NOTE for the next OTA (homelab rule: system
+  apps ROM-ready out of Gradle = uncompressed dex/.so): Plenum keeps upstream's `jniLibs { useLegacyPackaging = true }`
+  ON PURPOSE -- the workspace's ProotShellRunner EXECUTES libproot_exec.so from nativeLibraryDir, which only exists when
+  the libs are extracted (compressed). The APK ships dex + .so deflated. The OTA prebuilt must extract native libs
+  (or proot moves to an asset / app-private copy) -- decide with the user at OTA time; do not flip the flag blind.
+- 2026-11-12 ~07:55 — CHANGE (user: "it doesn't work, and the window we are in is the remote sessions, not the assistant
+  chats"): (1) it did not show at all -- Termux also switches the window to PixelFormat.TRANSLUCENT (an opaque surface
+  hides the wallpaper even with FLAG_SHOW_WALLPAPER); now set / reset with the flag. (2) ONE GLOBAL SWITCH instead of the
+  per-assistant one (reverted): DisplaySetting.wallpaperBackground + wallpaperShow (default 0.3), Settings -> Preferences
+  -> UI, under the bubble opacity. The chat page AND the remote-session page follow it (remote: transparent Scaffold +
+  the black scrim; the terminal view never paints the default cell background, as in Termux).
+- 2026-11-12 ~08:05 — FIX (user: "it's broken, the text duplicates and the ringbox [wallpaper] is only visible in between
+  once in a while"): a fully transparent window + in-app scrims left stale pixels wherever only part of the screen
+  redrew. Now exactly Termux's way: the DIM is the window background drawable (black at 1 - wallpaperShow), repainted by
+  the system under every frame; the chat / remote in-app scrims are gone (no double dim).
+- 2026-11-12 ~08:15 — FIX 2 (user screenshot 07:49: terminal text still piled up): the dim as a normal ColorDrawable
+  blends OVER the old buffer (translucent windows keep it where only part of the screen redraws) -> ReplaceColorDrawable
+  paints the dim with PorterDuff SRC = the old frame's pixels are replaced under every redraw.

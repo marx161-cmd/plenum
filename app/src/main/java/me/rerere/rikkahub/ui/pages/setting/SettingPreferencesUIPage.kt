@@ -162,6 +162,31 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                 }
             }
 
+            item {                                          // Plenum fork 2026-11-12: the live wallpaper background
+                CardGroup {
+                    switchItem(
+                        checked = displaySetting.wallpaperBackground,
+                        onCheckedChange = { updateDisplaySetting(displaySetting.copy(wallpaperBackground = it)) },
+                        supportingContent = { Text(stringResource(R.string.setting_display_page_wallpaper_background_desc)) },
+                        headlineContent = { Text(stringResource(R.string.setting_display_page_wallpaper_background_title)) },
+                    )
+                    if (displaySetting.wallpaperBackground) {
+                        formItem(
+                            headlineContent = { Text(stringResource(R.string.setting_display_page_wallpaper_show_title)) },
+                            trailingContent = { CardGroupValue("${(displaySetting.wallpaperShow * 100).roundToInt()}%") },
+                        ) {
+                            Slider(
+                                value = displaySetting.wallpaperShow,
+                                onValueChange = { updateDisplaySetting(displaySetting.copy(wallpaperShow = it)) },
+                                valueRange = 0.0f..1.0f,
+                                steps = 9,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+
             item {
                 CardGroup {
                     switchItem(

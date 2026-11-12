@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
 import me.rerere.rikkahub.data.datastore.Settings
@@ -16,6 +17,12 @@ import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 @Composable
 fun AssistantBackground(setting: Settings, modifier: Modifier) {
     val assistant = setting.getCurrentAssistant()
+    if (setting.displaySetting.wallpaperBackground) {
+        // Plenum fork (2026-11-12, as Termux's backdrop mode=wallpaper): the window shows the live wallpaper
+        // (RouteActivity: FLAG_SHOW_WALLPAPER + a translucent surface); a black scrim at 1 - wallpaperShow
+        // the dim is the WINDOW background (RouteActivity) -- nothing drawn here (a second scrim would double it)
+        return
+    }
     if (assistant.useGradientBackground) {
         MeshGradientBackground(modifier = modifier)
         return

@@ -88,6 +88,7 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.ui.graphics.Color
+import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.hugeicons.stroke.Menu01
 import me.rerere.hugeicons.stroke.Keyboard
 import androidx.compose.material3.LocalContentColor
@@ -225,7 +226,9 @@ fun RemotePage(initialSession: String? = null, vm: RemoteVM = koinViewModel()) {
             },
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
+            val wpBg = LocalSettings.current.displaySetting   // Plenum fork 2026-11-12: the live wallpaper behind the terminal
             Scaffold(
+                containerColor = if (wpBg.wallpaperBackground) Color.Transparent else MaterialTheme.colorScheme.background,
                 topBar = {
                     TopAppBar(
                         title = { Text(state.sessionName ?: stringResource(R.string.remote_title)) },

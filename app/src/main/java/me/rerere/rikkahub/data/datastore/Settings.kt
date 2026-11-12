@@ -154,6 +154,8 @@ data class DisplaySetting(
     val showUserAvatar: Boolean = true,
     val showAssistantBubble: Boolean = false,
     val bubbleOpacity: Float = 1.0f,
+    val wallpaperBackground: Boolean = false, // Plenum fork 2026-11-12: the home-screen LIVE WALLPAPER behind the chat + remote sessions
+    val wallpaperShow: Float = 0.3f,          // how much of it shows through (black scrim at 1 - this; Termux's dim 0.7)
     val showModelIcon: Boolean = true,
     val showModelName: Boolean = true,
     val showDateTimeInMessage: Boolean = false,

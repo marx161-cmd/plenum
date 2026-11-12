@@ -106,6 +106,13 @@ import kotlinx.coroutines.launch
 import me.rerere.rikkahub.ui.components.richtext.MaterialMarkdown
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.ui.toast.ToastType
+import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.graphics.SolidColor
 
 /** Everything currently in the scrollback plus the screen, soft-wrapped lines joined. */
 private fun TerminalSession.transcript(): String = emulator?.screen?.transcriptTextWithFullLinesJoined ?: ""
@@ -230,14 +237,20 @@ fun RemotePage(initialSession: String? = null, vm: RemoteVM = koinViewModel()) {
             Scaffold(
                 containerColor = if (wpBg.wallpaperBackground) Color.Transparent else MaterialTheme.colorScheme.background,
                 topBar = {
-                    TopAppBar(
-                        title = { Text(state.sessionName ?: stringResource(R.string.remote_title)) },
-                        navigationIcon = {
+                    // Plenum fork 2026-11-12 (user: Claude app style): a slim transparent icon row, no title, no colour
+                    // band; the session name lives in the compose pill's placeholder
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                            .height(44.dp)
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                             IconButton(onClick = { scope.launch { drawerState.open() } }) {
                                 Icon(HugeIcons.Menu01, stringResource(R.string.remote_drawer_open))
                             }
-                        },
-                        actions = {
+                            Spacer(Modifier.weight(1f))
                             // tmux read-aloud of the open session (scope.md 2026-11-09): Plenum's TTS = comrade's Kokoro
                             IconButton(onClick = { vm.setReadAloud(context, !settings.readAloud) }) {
                                 Icon(
@@ -258,8 +271,7 @@ fun RemotePage(initialSession: String? = null, vm: RemoteVM = koinViewModel()) {
                                     Icon(HugeIcons.Cancel01, stringResource(R.string.remote_disconnect))
                                 }
                             }
-                        },
-                    )
+                    }
                 },
             ) { innerPadding ->
                 val session = state.session
@@ -536,44 +548,62 @@ private fun ConnectionSheet(
 @Composable
 private fun ComposeBar(enabled: Boolean, onSend: (text: String, enter: Boolean) -> Unit) {
     var text by remember { mutableStateOf("") }
+    // user 2026-11-12: "let's do 'No Text Input' or sth stupid like that" (same for claude / opencode / any session)
+    val hint = "No Text Input"
     fun submit(enter: Boolean) {
         if (text.isEmpty() || !enabled) return  // keep the text when the connection is gone
         onSend(text, enter)
         text = ""
     }
+    val primary = MaterialTheme.colorScheme.primary
+    // Plenum fork 2026-11-12 (Claude app style): one floating rounded pill, grows to 4 lines, ⏎ inside
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f), RoundedCornerShape(26.dp))
+            .border(1.dp, primary.copy(alpha = 0.55f), RoundedCornerShape(26.dp))
+            .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            modifier = Modifier.weight(1f),
-            placeholder = { Text(stringResource(R.string.remote_compose_hint)) },
-            maxLines = 6,
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.Sentences,
-                autoCorrectEnabled = true,
-                imeAction = ImeAction.Send,
-            ),
-            keyboardActions = KeyboardActions(onSend = { submit(enter = true) }),
-            enabled = enabled,
-        )
-        Text(
-            text = "⏎",
+        Box(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
+            if (text.isEmpty()) {
+                Text(hint, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f), style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+            }
+            BasicTextField(
+                value = text,
+                onValueChange = { text = it },
+                modifier = Modifier.fillMaxWidth(),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(primary),
+                maxLines = 4,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    autoCorrectEnabled = true,
+                    imeAction = ImeAction.Send,
+                ),
+                keyboardActions = KeyboardActions(onSend = { submit(enter = true) }),
+                enabled = enabled,
+            )
+        }
+        // ⏎ = paste + Enter; long-press = paste only
+        Box(
             modifier = Modifier
-                .background(if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
-                .combinedClickable(onClick = { submit(enter = true) }, onLongClick = { submit(enter = false) })
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            color = MaterialTheme.colorScheme.onPrimary,
-            style = MaterialTheme.typography.titleMedium,
-        )
+                .padding(start = 6.dp)
+                .size(40.dp)
+                .background(if (enabled && text.isNotEmpty()) primary else MaterialTheme.colorScheme.surfaceVariant, CircleShape)
+                .combinedClickable(onClick = { submit(enter = true) }, onLongClick = { submit(enter = false) }),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                "⏎",
+                color = if (enabled && text.isNotEmpty()) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
     }
 }
+
 
 /** Writes [steps] one after another; a pause lets a TUI see separate key presses (leader keys, ESC ESC, "/cmd" then Enter). */
 private fun sendKeySteps(scope: CoroutineScope, session: TerminalSession, steps: List<String>) {

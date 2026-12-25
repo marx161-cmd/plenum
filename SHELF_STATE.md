@@ -70,3 +70,10 @@ Without it the shelf does not open and logs `PlenumShelf: no overlay permission:
 ## Way back
 - Code: `git checkout plenum` (branch `plenum` untouched). Phone: reinstall the vc198 APK from the OTA / backup
   as for every Plenum system-app update; `appops set com.termux.plenum SYSTEM_ALERT_WINDOW default` resets the grant.
+
+## 15:56 (2026-12-25) on the phone: owner confirmed
+- Plenum vc 199 installed 15:23 (blazer-repack-privapp --privileged + blazer-sysapp-update), overlay allowed by appops.
+- Opened from the Lawnchair edge dock's shelf tile (swipe down). OWNER: "plenum shelf works too": Compose inside the
+  bare overlay window draws (that was the main unknown).
+- Not yet reported by him: which kind it showed (chat / tmux), the keyboard in the reply field, the key rows, each way
+  of closing. Still half-done: the arrow button only brings Plenum to the front for a tmux session.

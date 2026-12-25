@@ -106,6 +106,11 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
     val filesManager: FilesManager = koinInject()
     val navController = LocalNavController.current
     val scope = rememberCoroutineScope()
+    // the pull-out shelf shows the last window: a chat was open last (ui/shelf/PlenumShelf.kt)
+    val shelfContext = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(id) {
+        me.rerere.rikkahub.ui.shelf.PlenumLastWindow.mark(shelfContext, me.rerere.rikkahub.ui.shelf.PlenumLastWindow.CHAT)
+    }
 
     val setting by vm.settings.collectAsStateWithLifecycle()
     val conversation by vm.conversation.collectAsStateWithLifecycle()

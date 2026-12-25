@@ -165,6 +165,10 @@ fun RemotePage(initialSession: String? = null, vm: RemoteVM = koinViewModel()) {
         }
     }
 
+    // the pull-out shelf shows the last window: a tmux session was open last (ui/shelf/PlenumShelf.kt)
+    LaunchedEffect(Unit) {
+        me.rerere.rikkahub.ui.shelf.PlenumLastWindow.mark(context, me.rerere.rikkahub.ui.shelf.PlenumLastWindow.REMOTE)
+    }
     LaunchedEffect(initialSession) {
         when {
             initialSession != null -> vm.open(initialSession)

@@ -68,7 +68,7 @@ private val OPENCODE_KEYS = listOf(
 )
 
 /** Arrows/Enter/Tab for every session. */
-private val NAV_KEYS = listOf(
+internal val NAV_KEYS = listOf(
     ShelfKey("↑", listOf("\u001B[A")),
     ShelfKey("↓", listOf("\u001B[B")),
     ShelfKey("←", listOf("\u001B[D")),

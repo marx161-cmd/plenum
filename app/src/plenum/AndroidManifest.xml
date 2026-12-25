@@ -4,4 +4,19 @@
   android:sharedUserId="android.uid.system">
   <!-- tmux read-aloud pauses other players through their media sessions (scope.md 2026-11-11) -->
   <uses-permission android:name="android.permission.MEDIA_CONTENT_CONTROL" tools:ignore="ProtectedPermissions" />
+  <!-- pull-out shelf (ui/shelf/PlenumShelf.kt, SHELF_STATE.md): a real overlay window -->
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+  <application>
+    <!-- am broadcast -n com.termux.plenum/me.rerere.rikkahub.ui.shelf.PlenumShelfReceiver
+         -a com.termux.plenum.action.TOGGLE_SHELF [ ez open true|false ]; senders need WRITE_SECURE_SETTINGS
+         (adb shell, UID 1000), as ShaderEditor's WallpaperControlReceiver -->
+    <receiver
+      android:name="me.rerere.rikkahub.ui.shelf.PlenumShelfReceiver"
+      android:exported="true"
+      android:permission="android.permission.WRITE_SECURE_SETTINGS">
+      <intent-filter>
+        <action android:name="com.termux.plenum.action.TOGGLE_SHELF" />
+      </intent-filter>
+    </receiver>
+  </application>
 </manifest>
